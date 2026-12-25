@@ -36,7 +36,7 @@ flowchart LR
 ## 核心能力亮点
 
 1. **去混淆自动软焦分流（`soft_focus_detect.py`）**：自动剥离底部字幕带（`17%`）、黑边、冲击闪帧与纯色淡入淡出，仅取前景 Top-3 有效墨线区块，避免浅景深虚化误报；软焦镜头自动走 **Tier-0.5 确定性超分**，绝不用逐帧 AI 重绘导致闪烁。
-2. **Tier-1/2 AI 修型与保真合成**：三帧条件约束 + 无屏障滑动窗口 AIMD 并发调度（`batch_redraw_workflow.py`）+ `ECC/SIFT` 亚像素对齐 + `CIE LAB` 锁色 + `ShapeLock` + 前景局部锁色（`local_color_lock.py`，不灰黑线、静态背景零像素变动）。
+2. **Tier-1/2 AI 修型与防撕边无黑边合成**：三帧条件约束 + 召回优先双模型共识（`resolve_dual_model_consensus`）+ 人物特写暗部保真与防脑补契约（`NB-4`/`NB-2`/`NB-TAR`/`AN-3`/`AN-2`）+ 低静态区（`<5%`）/大偏移（`>25px`）自动回退 `identity` 防撕边 + 轻微异宽比无黑边适配（`fit_raw_to_target`）+ 全主体模糊 `alpha` 放宽 + 前景局部锁色（`local_color_lock` `m3`/`m2b`，`ink_abs_dL ≈ 0.0`）+ `spawn` 多核防卡死。
 3. **四条防卡顿硬门禁（`enforce_temporal_guards()`）**：
    - 借帧最大距离 `abs(src_idx - target_idx) <= 2` 且严禁跨镜头；
    - 镜头内单调非递减（`src_idx[i] >= src_idx[i-1]`，限持后再复核防抖动）；
@@ -66,19 +66,27 @@ git clone https://github.com/B1lli/anime-sakuga-restore.git ~/.codex/skills/anim
 ## 快速使用
 
 ```bash
-# 1) 全片剖析 + 软焦检测
+# 1) 全片剖析 + 去混淆自动软焦检测
 python3 scripts/two_tier_pipeline.py profile --run-dir work/run --video input_anime.mp4
 
-# 2) 跨切串帧独立审计
+# 2) Tier-0.5 零闪烁确定性软焦精修（软焦连续镜头默认走确定性超分，严禁逐帧独立 AI 重绘！）
+python3 scripts/two_tier_pipeline.py soft-focus-refine --run-dir work/run --video input_anime.mp4 --backend auto
+
+# 3) 跨切串帧独立审计
 python3 scripts/visual_qa.py --orig input_anime.mp4 --metrics work/run/profile/metrics.json \
   --ai-map-json work/ai_map.json --out-json work/cross_cut_leak_audit.json
 
-# 3) 合成母版（自动隔离串帧 + 防卡顿门禁 + 外挂独立音轨无损合流）
+# 4) 合成母版（自动加载 Tier-0.5 + 跨切串帧隔离 + 防卡顿门禁 + 外挂独立音轨无损合流）
 python3 scripts/two_tier_pipeline.py splice --run-dir work/run --video input_video_silent.m4s \
+  --from-soft-focus work/run/soft_focus/refined/soft_focus_refine_manifest.json \
   --from-postprocess work/run/postprocess/postprocess_manifest.json \
   --auto-quarantine-leaks --audio-source source_audio.m4a --output master_1080p.mp4
 
-# 4) 渲染 9:21 上下方图展示视频
+# 5) 默认 Anime4K Mode A 4K 终极超分（仅动漫视频）
+python3 scripts/anime4k_upscale.py --input master_1080p.mp4 --output master_4k.mp4 \
+  --mode A --target-height 2160 --compare-img work/anime4k_1080p_vs_4k_zoom.jpg
+
+# 6) 渲染 9:21 上下方图展示视频
 python3 scripts/render_vertical_showcase.py \
   --orig input_anime.mp4 --enhanced master_4k.mp4 \
   --start-sec 10 --end-sec 20 --audio source_audio.m4a \

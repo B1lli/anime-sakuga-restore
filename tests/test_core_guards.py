@@ -22,9 +22,12 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+import compositor as cmp
 import fix_blur_frames as fbf
 import pipeline_core as pc
+import post_align_composite as pac
 import postprocess_and_assemble_remote as ppar
+import prompt_templates as pt
 import render_vertical_showcase as rvs
 import soft_focus_detect as sfd
 import two_tier_pipeline as ttp
@@ -312,6 +315,148 @@ class TestAudioMuxAndShowcaseCLI(unittest.TestCase):
 
         panel = rvs.extract_square_panel(np.zeros((2160, 3840, 3), dtype=np.uint8), x0_orig=420, orig_w=1920, orig_h=1080)
         self.assertEqual(panel.shape, (1080, 1080, 3))
+
+    def test_v11_pipeline_parity_cli_args(self) -> None:
+        parser = ttp.build_parser()
+        a_sf = parser.parse_args([
+            "soft-focus-refine", "--run-dir", "work/run", "--video", "in.mp4",
+            "--backend", "auto", "--strength-l", "0.88", "--strength-c", "0.94",
+            "--protect-boxes", "10,20,100,60",
+        ])
+        self.assertEqual(a_sf.strength_l, 0.88)
+        self.assertEqual(a_sf.strength_c, 0.94)
+        self.assertEqual(a_sf.protect_boxes, "10,20,100,60")
+
+        a_pp = parser.parse_args([
+            "postprocess", "--run-dir", "work/run", "--batch", "b.json",
+            "--workers", "0", "--strength-l", "0.88", "--strength-c", "0.94",
+            "--protect-subtitles",
+        ])
+        self.assertTrue(a_pp.protect_subtitles)
+        self.assertEqual(a_pp.strength_l, 0.88)
+
+        a_sp = parser.parse_args([
+            "splice", "--run-dir", "work/run", "--video", "in.mp4",
+            "--from-soft-focus", "sf.json", "--auto-quarantine-leaks",
+            "--audio-source", "aud.m4a", "--no-soft-focus",
+        ])
+        self.assertTrue(a_sp.no_soft_focus)
+        self.assertEqual(a_sp.from_soft_focus, "sf.json")
+
+
+class TestV26ParityGuards(unittest.TestCase):
+    @staticmethod
+    def _textured_frame(h: int = 180, w: int = 320) -> np.ndarray:
+        img = np.full((h, w, 3), 90, dtype=np.uint8)
+        cv2.rectangle(img, (40, 30), (140, 140), (200, 120, 60), -1)
+        cv2.circle(img, (230, 90), 42, (60, 180, 220), -1)
+        for x in range(10, w, 32):
+            cv2.line(img, (x, 0), (x, h), (35, 35, 45), 2)
+        for y in range(15, h, 32):
+            cv2.line(img, (0, y), (w, y), (220, 220, 220), 1)
+        return img
+
+    def test_low_static_mask_forces_identity_no_tear(self) -> None:
+        tgt = self._textured_frame()
+        # Simulate shifted raw frame (would produce large ~60px shift if unguarded, like #0822)
+        M_shift = np.float32([[1.0, 0.0, 60.0], [0.0, 1.0, 0.0]])
+        raw_shifted = cv2.warpAffine(tgt, M_shift, (tgt.shape[1], tgt.shape[0]), borderMode=cv2.BORDER_REPLICATE)
+        tiny_static = np.zeros(tgt.shape[:2], dtype=np.uint8)
+        tiny_static[0:4, 0:20] = 255  # < 1% static coverage
+
+        m1, _w1, s1 = pac.estimate_alignment(raw_shifted, tgt, tiny_static)
+        m2, _w2, s2 = cmp.estimate_alignment(raw_shifted, tgt, tiny_static)
+        self.assertEqual(m1, "identity")
+        self.assertEqual(s1, 0.0)
+        self.assertEqual(m2, "identity")
+        self.assertEqual(s2, 0.0)
+
+    def test_large_shift_rejected_on_matching_aspect_frame(self) -> None:
+        # Use non-periodic shapes so ECC cannot alias onto a repeated grid stripe
+        rng = np.random.default_rng(7)
+        tgt = np.full((180, 320, 3), 80, dtype=np.uint8)
+        for _ in range(18):
+            cx, cy = int(rng.integers(20, 300)), int(rng.integers(20, 160))
+            rad = int(rng.integers(8, 28))
+            col = tuple(int(v) for v in rng.integers(30, 245, size=3))
+            cv2.circle(tgt, (cx, cy), rad, col, -1)
+        M_big = np.float32([[1.0, 0.0, 48.0], [0.0, 1.0, 0.0]])
+        raw_big = cv2.warpAffine(tgt, M_big, (tgt.shape[1], tgt.shape[0]), borderMode=cv2.BORDER_REPLICATE)
+        full_static = np.full(tgt.shape[:2], 255, dtype=np.uint8)
+
+        m1, _w1, s1 = pac.estimate_alignment(raw_big, tgt, full_static, max_shift_px=25.0, aspect_diff=0.0)
+        m2, _w2, s2 = cmp.estimate_alignment(raw_big, tgt, full_static, max_shift_px=25.0, aspect_diff=0.0)
+        self.assertEqual(m1, "identity")
+        self.assertLessEqual(s1, 25.0)
+        self.assertEqual(m2, "identity")
+        self.assertLessEqual(s2, 25.0)
+        sane_bad, rms_bad = pac.warp_sanity(M_big.astype(np.float64), tgt.shape[1], tgt.shape[0], max_shift_px=25.0)
+        self.assertFalse(sane_bad)
+        self.assertGreater(rms_bad, 45.0)
+
+    def test_non_16x9_aspect_fit_and_black_bar_guard(self) -> None:
+        tgt = self._textured_frame(h=180, w=320)
+        # Simulate mild wide aspect return (1717x916 scaled proportionally: ~286x153 -> 1.869 AR)
+        wider = cv2.resize(tgt, (337, 180), interpolation=cv2.INTER_LANCZOS4)
+        # Add artificial black letterbox bars on top/bottom
+        barred = np.zeros((208, 337, 3), dtype=np.uint8)
+        barred[14:194, :] = wider
+
+        fitted, ar_diff, mode = pac.fit_raw_to_target(barred, tgt)
+        self.assertEqual(fitted.shape, tgt.shape)
+        self.assertGreater(ar_diff, 0.02)
+        self.assertIn("bar_stripped", mode)
+        self.assertFalse(pac.has_introduced_black_border(fitted, tgt))
+
+        # Verify black-border detector catches newly added black letterbox bars
+        with_black = tgt.copy()
+        with_black[:16, :] = 0
+        self.assertTrue(pac.has_introduced_black_border(with_black, tgt))
+
+    def test_whole_frame_blur_alpha_relaxed_for_subject_and_moderate(self) -> None:
+        sharp = self._textured_frame()
+        blur = cv2.GaussianBlur(sharp, (9, 9), 2.0)
+        sparse_mm = np.zeros(sharp.shape[:2], dtype=np.uint8)
+        sparse_mm[80:90, 150:160] = 120  # < 1% active motion mask
+
+        for lbl in ("BLUR_SEVERE", "BLUR_SUBJECT", "BLUR_MODERATE"):
+            a1 = pac.alpha_blur_mode(sparse_mm, sharp, blur, label=lbl, static_frac=0.99)
+            a2 = cmp.alpha_blur_mode(sparse_mm, sharp, blur, label=lbl, static_frac=0.99)
+            self.assertGreaterEqual(float(a1.mean()), 0.95, msg=f"pac alpha too low for {lbl}")
+            self.assertGreaterEqual(float(a2.mean()), 0.95, msg=f"cmp alpha too low for {lbl}")
+
+    def test_dual_model_recall_first_consensus(self) -> None:
+        self.assertEqual(pc.resolve_dual_model_consensus("BLUR_SUBJECT", "CLEAN", recall_first=True), "BLUR_SUBJECT")
+        self.assertEqual(pc.resolve_dual_model_consensus("BLUR_MODERATE", "CLEAN", recall_first=True), "BLUR_MODERATE")
+        self.assertEqual(pc.resolve_dual_model_consensus("BLUR_SUBJECT", "CLEAN", recall_first=False), "CLEAN")
+        self.assertEqual(pc.resolve_dual_model_consensus("CLEAN", "IMPACT_FRAME_KEEP", recall_first=True), "IMPACT_FRAME_KEEP")
+        self.assertEqual(pc.resolve_dual_model_consensus("BLUR_SEVERE", "BLUR_SEVERE", is_flat=True, recall_first=True), "CLEAN")
+        self.assertEqual(pc.resolve_dual_model_consensus("BLUR_SUBJECT", "CLEAN", is_existing_ai=True, recall_first=True), "CLEAN")
+
+    def test_prompt_templates_anti_hallucination_and_target_only(self) -> None:
+        self.assertEqual(pt.route_tier1({}, target_only=True), "NB-TAR")
+        for route in ("NB-4", "NB-2", "NB-TAR"):
+            txt = pt.render_prompt(route, ["p.png", "t.png", "n.png"])
+            self.assertIn("earrings", txt.lower())
+            self.assertIn("pure black", txt.lower())
+            self.assertIn("subtitle", txt.lower())
+        an3 = pt.render_prompt("AN-3", ["t.png", "c.png", "r.png"])
+        self.assertIn("earrings", an3.lower())
+        an2 = pt.render_prompt("AN-2", ["p.png", "t.png", "n.png"])
+        self.assertIn("earrings", an2.lower())
+
+    def test_all_soft_short_clip_detected_with_dog_floor(self) -> None:
+        # Regression test: short clip containing only soft-focus footage (raw_dog_p75 ~ 0.14)
+        # must still trigger SOFT_FOCUS_LOWRES instead of being silenced by dog_rel_th * 0.25 = 0.12.
+        records = [
+            TestSoftFocusSevenClasses._rec(
+                i, subj_lap3=1850.0, subj_dog=0.135, subj_roll3=0.20, subj_roll1=0.17, subj_ew=2.95, mot_prev=1.8
+            )
+            for i in range(16)
+        ]
+        rep = sfd.classify_soft_focus_records(records, fps=24.0, shot_ids_override=[0] * 16)
+        self.assertEqual(rep["summary"]["soft_focus_shots_count"], 1)
+        self.assertEqual(rep["summary"]["soft_focus_frames_count"], 16)
 
 
 def _j(*parts: str) -> str:

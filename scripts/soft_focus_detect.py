@@ -433,7 +433,7 @@ def classify_soft_focus_records(
     min_shot_len: int = 4,
     shot_sf_frac_th: float = 0.50,
     ref_lap_floor: float = 8000.0,
-    ref_dog_floor: float = 0.25,
+    ref_dog_floor: float = 0.35,
 ) -> Dict[str, Any]:
     """
     Classify pre-extracted per-frame feature dicts into 3 mutually exclusive routes:

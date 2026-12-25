@@ -25,7 +25,7 @@ import cv2
 import numpy as np
 
 
-PIPELINE_VERSION = "1.0.0"
+PIPELINE_VERSION = "1.1.0"
 
 
 def now_iso() -> str:
@@ -520,6 +520,61 @@ def detect_blur_frames(
             flagged[i] = True
             reasons[i] = "local+sustained" if (cond_local and cond_sustained) else ("local_dip" if cond_local else "sustained_blur")
     return flagged, reasons
+
+
+def resolve_dual_model_consensus(
+    label_a: str,
+    label_b: str,
+    heuristic_sev: str = "",
+    is_flat: bool = False,
+    is_existing_ai: bool = False,
+    recall_first: bool = True,
+) -> str:
+    """
+    Fuse two independent vision-model frame classifications (e.g. fast + flagship).
+
+    V2.3 32-34s parity rule (`recall_first=True`):
+      - Always protect flat fades (`CLEAN`) and stylized impact frames (`IMPACT_FRAME_KEEP`).
+      - Never allow one model's `CLEAN` to silently overrule another model's
+        `BLUR_SUBJECT` / `BLUR_MODERATE` / `BLUR_SEVERE` / `ANATOMY_BROKEN`.
+      - Preserve already-accepted AI frames unless both models flag a defect.
+    """
+    defect_labels = {"BLUR_SEVERE", "BLUR_SUBJECT", "BLUR_MODERATE", "ANATOMY_BROKEN"}
+    la = (label_a or "CLEAN").strip().upper()
+    lb = (label_b or "CLEAN").strip().upper()
+    hsev = (heuristic_sev or "").strip().lower()
+    a_def = la in defect_labels
+    b_def = lb in defect_labels
+
+    if is_flat:
+        return "CLEAN"
+    if lb == "IMPACT_FRAME_KEEP" or la == "IMPACT_FRAME_KEEP":
+        if (la == "IMPACT_FRAME_KEEP" and lb == "IMPACT_FRAME_KEEP") or (
+            la == "IMPACT_FRAME_KEEP" and lb == "CLEAN"
+        ) or (lb == "IMPACT_FRAME_KEEP" and la == "CLEAN"):
+            return "IMPACT_FRAME_KEEP"
+        if lb == "IMPACT_FRAME_KEEP":
+            return "IMPACT_FRAME_KEEP"
+
+    strict_hit = (
+        (a_def and b_def)
+        or (hsev == "severe" and (a_def or b_def))
+        or (lb in ("BLUR_SEVERE", "ANATOMY_BROKEN") and la != "IMPACT_FRAME_KEEP")
+        or (la in ("BLUR_SEVERE", "ANATOMY_BROKEN") and lb != "IMPACT_FRAME_KEEP")
+    )
+    is_defect = strict_hit or (recall_first and (a_def or b_def))
+    if not is_defect:
+        return "CLEAN"
+    if is_existing_ai and not (a_def and b_def):
+        return "CLEAN"
+
+    if "ANATOMY_BROKEN" in (la, lb):
+        return "ANATOMY_BROKEN"
+    if "BLUR_SEVERE" in (la, lb) or hsev == "severe":
+        return "BLUR_SEVERE"
+    if "BLUR_SUBJECT" in (la, lb):
+        return "BLUR_SUBJECT"
+    return "BLUR_MODERATE"
 
 
 def verify_temporal_invariants(

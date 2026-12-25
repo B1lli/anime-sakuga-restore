@@ -77,12 +77,20 @@ def make_worker_home(base_tmp: str, acct_dir: str, worker_id: int) -> str:
 
 def build_prompt(job, out_path: str, target_only: bool = False) -> str:
     idx = job["frame"]
+    anti_hallucination = (
+        "STRICTLY FORBIDDEN: Do NOT add earrings, piercings, jewelry, accessories, extra tattoos, "
+        "stray hair strands, extra sweat drops, duplicate characters/heads, or change expressions. "
+        "Keep dark shadows, charred clothing, and blood/skin midtones at the EXACT same brightness "
+        "and soft smoky transition as the target frame — do NOT crush dark areas into pure black chunks. "
+        "Preserve burned-in subtitles verbatim if present; add NO subtitle if absent. "
+    )
     if target_only:
         return (
             f"Use your built-in image_generation tool to generate ONE edited 16:9 widescreen anime frame "
             f"sharpening ONLY what is actually visible in Image 1 (frame #{idx}). "
             f"Preserve the exact dark background, framing, lighting, color grade, and camera motion blur of Image 1. "
             f"Do NOT invent, add, or hallucinate any characters, limbs, faces, or silhouettes that are NOT already clearly visible in Image 1! "
+            f"{anti_hallucination}"
             f"Convert waxy AI artifacts into clean hand-drawn anime directional speed streaks and crisp structural edges. "
             f"Copy the generated PNG to {out_path} and reply ONLY with {out_path}."
         )
@@ -95,6 +103,7 @@ def build_prompt(job, out_path: str, target_only: bool = False) -> str:
             f"Lock camera framing, background geometry, lighting, color grade, and extreme anime exaggeration/foreshortening strictly to Image 2. "
             f"Fix ONLY broken anatomy (melted faces, fused/extra limbs or fingers, impossible twisted joints) matching canonical character design from Images 1 and 3. "
             f"NEVER copy Image 1 or Image 3 pose and NEVER insert characters/limbs not already present in Image 2. "
+            f"{anti_hallucination}"
             f"Preserve canonical limb counts matching the visible character in Image 2; never invent extra tiny arms or merged legs. "
             f"Copy the generated PNG to {out_path} and reply ONLY with {out_path}."
         )
@@ -105,6 +114,7 @@ def build_prompt(job, out_path: str, target_only: bool = False) -> str:
             f"Re-render ONLY the exact timestamp, camera angle, composition, lighting, debris cloud, and mid-motion pose visible in Image 2. "
             f"CRITICAL: Do NOT copy Image 1's or Image 3's pose, and NEVER insert characters, heads, or floating limbs that are NOT visibly present in Image 2! "
             f"If Image 2 is mostly dark motion-streaked scenery/whip-pan with no full figure visible, preserve that empty dark motion-streaked bridge cleanly instead of pulling characters from Images 1 or 3. "
+            f"{anti_hallucination}"
             f"Replace AI watercolor mush, waxy smear, and melted faces with crisp 2D anime ink linework and sharp shattering glass/debris shards. "
             f"Preserve out-of-focus background bokeh exactly as in Image 2. Zero framing shift, zero crop, exact color palette and brightness match to Image 2. "
             f"Copy the generated PNG to {out_path} and reply ONLY with {out_path}."
@@ -115,6 +125,7 @@ def build_prompt(job, out_path: str, target_only: bool = False) -> str:
         f"Re-render ONLY the exact moment, camera framing, background geometry, lighting, color grade, and character pose/positions visible in Image 2. "
         f"CRITICAL: Do NOT copy Image 1's or Image 3's pose, and NEVER insert characters, heads, or floating limbs that are NOT visibly present in Image 2! "
         f"Eliminate ALL AI waxy smearing, melted faces, and multi-limb double-ghost blobs from Image 2. Cleanly separate overlapping characters' torsos, clothes, and legs. "
+        f"{anti_hallucination}"
         f"Render visible faces, eyes, hair, tattoos, clothing, and torsos with crisp 2D anime ink lineart, keeping ONLY subtle natural directional motion streaks on fastest outer edges. "
         f"Preserve out-of-focus background bokeh as in Image 2. Zero zoom drift, zero crop, exact color temperature and exposure match to Image 2. "
         f"Copy the generated PNG to {out_path} and reply ONLY with {out_path}."

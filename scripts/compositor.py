@@ -13,13 +13,21 @@ from __future__ import annotations
 
 import math
 import os
+import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import cv2
 import numpy as np
 
+_HERE = str(Path(__file__).resolve().parent)
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+
+from local_color_lock import local_color_lock_lab
 from pipeline_core import clamp_box
+from post_align_composite import fit_raw_to_target, has_introduced_black_border
+from soft_focus_refine import apply_mask_protect
 
 
 def compute_ssim_map(img1_gray: np.ndarray, img2_gray: np.ndarray) -> np.ndarray:
@@ -68,7 +76,7 @@ def edge_corr(a: np.ndarray, b: np.ndarray, mask: np.ndarray) -> float:
     return float(np.corrcoef(va, vb)[0, 1])
 
 
-def warp_sanity(M: np.ndarray, w: int, h: int, strict: bool = False) -> Tuple[bool, float]:
+def warp_sanity(M: np.ndarray, w: int, h: int, strict: bool = False, max_shift_px: Optional[float] = None) -> Tuple[bool, float]:
     a, b, _ = M[0]
     c, d, _ = M[1]
     sx, sy = math.hypot(a, c), math.hypot(b, d)
@@ -76,14 +84,30 @@ def warp_sanity(M: np.ndarray, w: int, h: int, strict: bool = False) -> Tuple[bo
     pts = np.array([[0, 0, 1], [w - 1, 0, 1], [0, h - 1, 1], [w - 1, h - 1, 1], [w / 2.0, h / 2.0, 1]], dtype=np.float64)
     rms = float(np.sqrt(np.mean(np.linalg.norm(pts @ M.T - pts[:, :2], axis=1) ** 2)))
     if strict:
-        sane = 0.88 <= sx <= 1.12 and 0.88 <= sy <= 1.12 and abs(rot) <= 5.0 and rms <= 90.0
+        rms_cap = float(max_shift_px) if max_shift_px is not None else 90.0
+        sane = 0.88 <= sx <= 1.12 and 0.88 <= sy <= 1.12 and abs(rot) <= 5.0 and rms <= rms_cap
     else:
-        sane = 0.85 <= sx <= 1.15 and 0.85 <= sy <= 1.15 and abs(rot) <= 6.0 and rms <= 120.0
+        rms_cap = float(max_shift_px) if max_shift_px is not None else 120.0
+        sane = 0.85 <= sx <= 1.15 and 0.85 <= sy <= 1.15 and abs(rot) <= 6.0 and rms <= rms_cap
     return sane, rms
 
 
-def estimate_alignment(raw_bgr: np.ndarray, target_bgr: np.ndarray, static_mask: np.ndarray, strict_sanity: bool = False) -> Tuple[str, np.ndarray, float]:
+def estimate_alignment(
+    raw_bgr: np.ndarray,
+    target_bgr: np.ndarray,
+    static_mask: np.ndarray,
+    strict_sanity: bool = False,
+    max_shift_px: float = 25.0,
+    min_static_frac: float = 0.05,
+    max_aspect_shift_px: float = 45.0,
+    aspect_diff: float = 0.0,
+) -> Tuple[str, np.ndarray, float]:
     h, w = target_bgr.shape[:2]
+    static_frac = float((static_mask > 0).mean())
+    # V2.3 #0822 guard: force identity when static background is too small (< 5%) to anchor ECC/SIFT safely.
+    if static_frac < min_static_frac:
+        return "identity", raw_bgr.copy(), 0.0
+
     scale = 0.5
     sw, sh = max(16, int(w * scale)), max(16, int(h * scale))
     tgt_g = cv2.cvtColor(cv2.resize(target_bgr, (sw, sh), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
@@ -144,23 +168,31 @@ def estimate_alignment(raw_bgr: np.ndarray, target_bgr: np.ndarray, static_mask:
     except Exception:
         pass
 
-    eval_mask = static_mask if (static_mask > 0).mean() >= 0.12 else np.full((h, w), 255, dtype=np.uint8)
-    best = None
-    best_score = -1e9
-    for name, M in candidates:
-        sane, rms = warp_sanity(M, w, h, strict=strict_sanity)
+    eval_mask = static_mask if static_frac >= 0.12 else np.full((h, w), 255, dtype=np.uint8)
+    eff_shift_cap = max_aspect_shift_px if aspect_diff >= 0.02 else max_shift_px
+    id_score = masked_ssim(raw_bgr, target_bgr, eval_mask)
+    best = ("identity", candidates[0][1], raw_bgr.copy(), 0.0)
+    best_score = id_score
+    for name, M in candidates[1:]:
+        sane, rms = warp_sanity(M, w, h, strict=strict_sanity, max_shift_px=eff_shift_cap)
         if not sane:
             continue
         warped = cv2.warpAffine(raw_bgr, M, (w, h), flags=cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_REPLICATE)
+        if has_introduced_black_border(warped, target_bgr):
+            continue
+        valid = cv2.warpAffine(np.full((h, w), 255, dtype=np.uint8), M, (w, h), flags=cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+        if float((valid < 255).mean()) > 0.06 and static_frac < 0.15:
+            continue
         sc = masked_ssim(warped, target_bgr, eval_mask)
+        if rms > max_shift_px and sc < id_score + 0.02:
+            continue
         if sc > best_score:
             best_score = sc
             best = (name, M, warped, rms)
 
-    if best is None:
-        return "identity", raw_bgr.copy(), 0.0
-
     name, M, warped, rms = best
+    if name == "identity":
+        return "identity", raw_bgr.copy(), 0.0
     valid = cv2.warpAffine(np.full((h, w), 255, dtype=np.uint8), M, (w, h), flags=cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
     if (valid < 255).any():
         vf = cv2.GaussianBlur(valid.astype(np.float32) / 255.0, (9, 9), 2.0)[:, :, None]
@@ -185,7 +217,13 @@ def color_lock_lab(src_bgr: np.ndarray, ref_bgr: np.ndarray, static_mask: np.nda
     return cv2.cvtColor(np.clip(out, 0, 255).astype(np.uint8), cv2.COLOR_LAB2BGR)
 
 
-def alpha_blur_mode(motion_mask: np.ndarray, aligned_bgr: np.ndarray, target_bgr: np.ndarray) -> np.ndarray:
+def alpha_blur_mode(
+    motion_mask: np.ndarray,
+    aligned_bgr: np.ndarray,
+    target_bgr: np.ndarray,
+    label: str = "",
+    static_frac: Optional[float] = None,
+) -> np.ndarray:
     core = cv2.morphologyEx((motion_mask >= 50).astype(np.uint8) * 255, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (35, 35)))
     gt = cv2.cvtColor(target_bgr, cv2.COLOR_BGR2GRAY).astype(np.float32)
     ga = cv2.cvtColor(aligned_bgr, cv2.COLOR_BGR2GRAY).astype(np.float32)
@@ -196,7 +234,25 @@ def alpha_blur_mode(motion_mask: np.ndarray, aligned_bgr: np.ndarray, target_bgr
     gain = cv2.morphologyEx(gain, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (31, 31)))
     comb = cv2.dilate(np.maximum(core, gain), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (31, 31)))
     outer = cv2.GaussianBlur(cv2.dilate(comb, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (45, 45))).astype(np.float32) / 255.0, (0, 0), 18.0)
-    return np.clip(np.maximum(comb.astype(np.float32) / 255.0, outer), 0.0, 1.0).astype(np.float32)
+    alpha = np.clip(np.maximum(comb.astype(np.float32) / 255.0, outer), 0.0, 1.0).astype(np.float32)
+
+    h, w = target_bgr.shape[:2]
+    full = np.full((h, w), 255, dtype=np.uint8)
+    eff_static = float((motion_mask < 35).mean()) if static_frac is None else float(static_frac)
+    mot_active = float((motion_mask > 50).mean())
+    blur_label = (label or "").upper() in ("BLUR_SEVERE", "BLUR_SUBJECT", "BLUR_MODERATE")
+    if blur_label or eff_static < 0.05 or mot_active < 0.10:
+        full_mad = masked_mad(aligned_bgr, target_bgr, full)
+        full_ssim = masked_ssim(aligned_bgr, target_bgr, full)
+        if full_mad < 18.0 and full_ssim > 0.60:
+            hft_w = cv2.GaussianBlur(np.abs(cv2.Laplacian(gt, cv2.CV_32F, ksize=3)), (0, 0), 10.0)
+            hfa_w = cv2.GaussianBlur(np.abs(cv2.Laplacian(ga, cv2.CV_32F, ksize=3)), (0, 0), 10.0)
+            gg = (hfa_w > (hft_w * 1.25 + 1.0)).astype(np.float32)
+            gg = cv2.GaussianBlur(cv2.dilate(gg, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (25, 25))), (0, 0), 12.0)
+            alpha = np.clip(np.maximum(alpha, gg), 0.0, 1.0).astype(np.float32)
+            if (eff_static < 0.05 and full_ssim > 0.60) or (blur_label and mot_active < 0.10 and full_ssim > 0.60):
+                alpha = np.ones((h, w), dtype=np.float32)
+    return alpha
 
 
 def alpha_anatomy_mode(
@@ -312,6 +368,12 @@ def postprocess_frame(
     roi_box: Optional[Sequence[int]] = None,
     protect_boxes: Optional[Sequence[Sequence[int]]] = None,
     thresholds: Optional[Dict[str, float]] = None,
+    prev_path: Optional[str | Path] = None,
+    next_path: Optional[str | Path] = None,
+    label: str = "",
+    strength_l: float = 0.80,
+    strength_c: float = 0.92,
+    protect_subtitles: bool = False,
 ) -> Dict[str, Any]:
     out_d = Path(out_dir)
     out_d.mkdir(parents=True, exist_ok=True)
@@ -322,8 +384,8 @@ def postprocess_frame(
     if raw is None:
         raise FileNotFoundError(f"Failed to load raw image: {raw_path}")
     h, w = tgt.shape[:2]
-    if raw.shape[:2] != (h, w):
-        raw = cv2.resize(raw, (w, h), interpolation=cv2.INTER_LANCZOS4)
+    source_dims = f"{raw.shape[1]}x{raw.shape[0]}"
+    raw, aspect_diff, fit_mode = fit_raw_to_target(raw, tgt)
 
     d_boxes = [clamp_box(b, w, h) for b in (defect_boxes or [])]
     p_boxes = [clamp_box(b, w, h) for b in (protect_boxes or [])]
@@ -356,27 +418,51 @@ def postprocess_frame(
             static_mask[y1:y2, x1:x2] = 0
         strict = True
 
-    method, aligned, shift_px = estimate_alignment(raw, tgt, static_mask, strict_sanity=strict)
+    static_frac = float((static_mask > 0).mean())
+    method, aligned, shift_px = estimate_alignment(
+        raw, tgt, static_mask, strict_sanity=strict, aspect_diff=aspect_diff
+    )
     aligned_cl = color_lock_lab(aligned, tgt, static_mask, strict=strict)
 
     if mode == "blur":
-        alpha = alpha_blur_mode(mm, aligned_cl, tgt)
+        alpha = alpha_blur_mode(mm, aligned_cl, tgt, label=label, static_frac=static_frac)
+        for pb in p_boxes:
+            px1, py1, px2, py2 = pb
+            pm = np.zeros((h, w), dtype=np.float32)
+            pm[py1:py2, px1:px2] = 1.0
+            alpha *= (1.0 - cv2.GaussianBlur(pm, (0, 0), 4.0))
         eval_core = (mm >= 80).astype(np.uint8) * 255
         tgt_hf = hf_energy(tgt, eval_core) + 1e-6
-        comp_hf = None
     else:
         alpha = alpha_anatomy_mode(aligned_cl, tgt, d_boxes, r_box, p_boxes, motion_mask=mm)
         eval_core = (alpha >= 0.5).astype(np.uint8) * 255
         tgt_hf = None
 
     a3 = alpha[:, :, None]
-    comp = np.clip(aligned_cl.astype(np.float32) * a3 + tgt.astype(np.float32) * (1.0 - a3), 0, 255).astype(np.uint8)
+    comp_base = np.clip(aligned_cl.astype(np.float32) * a3 + tgt.astype(np.float32) * (1.0 - a3), 0, 255).astype(np.uint8)
+
+    # V2.6 parity: foreground local CIE LAB color lock (zero HF blur, zero ink graying, ink_abs_dL ~ 0)
+    prv = cv2.imread(str(prev_path)) if (prev_path and Path(prev_path).exists()) else None
+    nxt = cv2.imread(str(next_path)) if (next_path and Path(next_path).exists()) else None
+    alpha_u8 = np.clip(alpha * 255.0 + 0.5, 0, 255).astype(np.uint8)
+    try:
+        comp, lcl_info = local_color_lock_lab(
+            comp_base, tgt, fg_alpha=alpha_u8, prev_bgr=prv, next_bgr=nxt,
+            mode="auto", strength_l=strength_l, strength_c=strength_c,
+        )
+    except Exception as e:
+        comp = comp_base
+        lcl_info = {"error": str(e)}
+
+    sub_protected = False
+    if protect_subtitles:
+        comp, sub_protected, _sub_px = apply_mask_protect(comp, tgt, protect_boxes=p_boxes)
 
     aligned_path = out_d / "aligned_raw.png"
     alpha_path = out_d / "alpha.png"
     comp_path = out_d / "composited.png"
     cv2.imwrite(str(aligned_path), aligned_cl)
-    cv2.imwrite(str(alpha_path), (alpha * 255.0).astype(np.uint8))
+    cv2.imwrite(str(alpha_path), alpha_u8)
     cv2.imwrite(str(comp_path), comp)
 
     raw_ssim = masked_ssim(raw, tgt, static_mask)
@@ -401,14 +487,22 @@ def postprocess_frame(
 
     return {
         "mode": mode,
+        "source_dims": source_dims,
+        "aspect_diff": round(float(aspect_diff), 5),
+        "fit_mode": fit_mode,
+        "static_frac": round(static_frac, 4),
         "align_method": method,
         "alignment_shift_px": round(shift_px, 3),
         "raw_static_ssim": round(raw_ssim, 4),
         "final_static_ssim": round(final_ssim, 4),
         "final_static_mad": round(final_mad, 3),
         "repaired_area_frac": round(repaired_frac, 4),
+        "alpha_mean": round(float(alpha.mean()), 4),
         "motion_hf_ratio_vs_blur": hf_gain,
         "edge_corr_with_target": ec,
+        "local_color_lock": lcl_info if isinstance(lcl_info, dict) else {},
+        "sub_protected": sub_protected,
+        "black_border_introduced": has_introduced_black_border(comp, tgt),
         "gate": gate,
         "gate_reasons": gate_reasons,
         "outputs": {

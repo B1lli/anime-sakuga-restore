@@ -19,7 +19,43 @@ description: >-
 
 A battle-tested 5-stage (+ Tier-0.5) pipeline for restoring AI-generated anime and action video artifacts while preserving original framing, camera continuity, audio-video sync, and intentional artistic exaggeration.
 
-> **Core Principle**: Visual inspection (`read_file` on contact sheets and 2× detail zooms) drives every threshold and redraw decision. Never run blind heuristics or trust raw image-generator outputs without sub-pixel alignment, color locking, cross-cut leak auditing, and temporal freeze QA.
+> **Core Principle**: Visual inspection (`read_file` on contact sheets and 2× detail zooms) drives every threshold and redraw decision. Never run blind heuristics or trust raw image-generator outputs without sub-pixel alignment (with low-static `< 5%` & `> 25px` shift guards), non-16:9 borderless fit checking, local CIE LAB color locking, cross-cut leak auditing, and temporal freeze QA.
+
+---
+
+## Default End-to-End Production Pipeline (Standard Recipe)
+
+Follow this exact default chain on every anime / 2D cel-shaded restoration task so a fresh run matches full-film master quality:
+
+```bash
+# 1) Profile video + shot cuts + de-confounded automatic soft-focus detection
+python3 scripts/two_tier_pipeline.py profile --run-dir work/run --video input_video.mp4
+# (Or standalone soft-focus scan:)
+# python3 scripts/soft_focus_detect.py --video input_video.mp4 \
+#   --out-json work/run/soft_focus/soft_focus_report.json \
+#   --timeline-img work/run/soft_focus/soft_focus_timeline.jpg
+
+# 2) Tier-0.5 deterministic zero-flicker soft-focus refinement (DEFAULT for SOFT_FOCUS_LOWRES shots!)
+#    Prefers realesrgan-x4plus-anime (4x -> Lanczos4 native res), else Anime4K P2_UL_Darken_ThinHQ
+#    + subtitle-band mask protection + local_color_lock(m2b).
+#    NEVER run independent per-frame generative AI redraw on continuous soft-focus shots (causes boiling flicker!).
+python3 scripts/two_tier_pipeline.py soft-focus-refine --run-dir work/run --video input_video.mp4 --backend auto
+
+# 3) Tier-1 / Tier-2 surgical AI redraw (motion blur & broken anatomy ONLY; recall-first triage!)
+#    prepare-jobs -> generate -> postprocess (multi-core spawn + local_color_lock + anti-tear guards)
+python3 scripts/two_tier_pipeline.py prepare-jobs --run-dir work/run --manifest jobs_spec.json
+python3 scripts/two_tier_pipeline.py postprocess --run-dir work/run --batch batch_spec.json --workers 0 --protect-subtitles
+
+# 4) Splice master (auto-discovers Tier-0.5 manifest too) + cross-cut leak quarantine + 4 freeze guards + lossless audio
+python3 scripts/two_tier_pipeline.py splice --run-dir work/run --video input_video.mp4 \
+  --from-soft-focus work/run/soft_focus/refined/soft_focus_refine_manifest.json \
+  --from-postprocess work/run/postprocess/postprocess_manifest.json \
+  --auto-quarantine-leaks --audio-source source_audio.m4a --output work/master_1080p.mp4
+
+# 5) Default Anime4K Mode A 4K super-resolution (skip only for non-anime footage or when user opts out)
+python3 scripts/anime4k_upscale.py --input work/master_1080p.mp4 --output work/master_4k.mp4 \
+  --mode A --target-height 2160 --compare-img work/anime4k_1080p_vs_4k_zoom.jpg
+```
 
 ---
 
@@ -29,7 +65,7 @@ A battle-tested 5-stage (+ Tier-0.5) pipeline for restoring AI-generated anime a
 2. Run [analyze_video.py](./scripts/analyze_video.py) to compute per-frame sharpness (`hf_ratio`, `tenengrad`, `top4_ten`, moving-zone `mz_hf_ratio`), bidirectional motion (`motion_mad`), shot boundaries, sample frames, and **automatic de-confounded soft-focus detection** (outputs `soft_focus_report.json` + `soft_focus_timeline.jpg`; pass `--skip-soft-focus` to opt out).
 3. **Anime Detection & Optional Anime4K Prompt**:
    - Visually inspect 2–3 representative frames together with the script's anime heuristic (`is_anime_likely`).
-   - **If the video is identified as anime / 2D cel-shaded animation**, ask the user whether they want to run **optional Anime4K 4K super-resolution** (e.g., Mode A for AI anime restoration + 4K upscale, or Mode C+A for already sharp 1080p lineart -> 4K) at the end of optimization. Do NOT silently run Anime4K on a new task unless requested.
+   - **Anime Default 4K Delivery**: For **anime / 2D cel-shaded animation**, Stage 5 **Anime4K Mode A 4K** (`anime4k_upscale.py --mode A --target-height 2160`) is part of the default standard pipeline above (skip only if the footage is live-action/photorealistic or the user explicitly opts out).
 
 ---
 
@@ -51,7 +87,9 @@ Extract labeled multi-frame contact sheets (severe dips, sustained low-HF bursts
   ```
 - **Sharp-but-anatomically-broken frames (`hf_rel_loc >= 0.70`)**: Passed blur detection, yet exhibit melted faces, fused/extra limbs, garbled hands, or noodle weapons. Route to Tier 2 ("作监修型").
 - **Protected frames (NEVER drop/replace)**: Shot start frames (`is_cut`), dark/fade frames (`luma_std < 14`), 1–3 frame sakuga impact flashes (`shot_len < 4`), and subtitle text regions (`--protect-box`).
-- **Optional Full-Film Dual-Model Vision Triage**: When heuristic thresholds miss sustained mid-motion blurs (e.g., long whip-pan fights where local median HF drops), tile all frames into 4×4 labeled contact sheets and run parallel dual-model vision auditing on a remote worker for high severe-blur recall with near-zero impact-frame false positives.
+- **Recall-First Dual-Model Vision Triage (Recommended for Full-Film Audits)**: When heuristic thresholds miss sustained mid-motion blurs (e.g., long whip-pan fights where local median HF drops), tile all frames into 4×4 labeled contact sheets and run parallel dual-model vision auditing fused with `pipeline_core.resolve_dual_model_consensus(..., recall_first=True)`:
+  - **Recall-First Rule (prefer repairing blur over missing it)**: NEVER allow one model's `CLEAN` vote to silently overrule the other model's `BLUR_SUBJECT` / `BLUR_MODERATE` / `BLUR_SEVERE` / `ANATOMY_BROKEN`.
+  - **Hard Protections**: Stylized impact flashes (`IMPACT_FRAME_KEEP`) and flat fades (`PROTECT_FLAT_FADE`) stay strictly untouched, and already-accepted AI frames are kept unless both models flag a defect.
 
 ---
 
@@ -99,18 +137,25 @@ Read [prompts_blur_redraw.md](./references/prompts_blur_redraw.md) before invoki
    - **Barrier-Free Sliding-Window Scheduler ([batch_redraw_workflow.py](./scripts/batch_redraw_workflow.py))**: Starts at `C* = 8` (AIMD bounds `[3, 12]`), refills immediately on completion, retries transient `503`/`429`/`TIMEOUT` with jittered exponential backoff + AIMD MD (`max(3, cur // 2)`) / AI (`+1`), and circuit-breaks immediately on multi-hour rolling quota `429` dumping remaining jobs to `rework_queue.json`.
    - **Decoupled 3-Phase SOP**: *Phase A1* (Gen) -> *Phase A2* (`two_tier_pipeline.py postprocess --workers 0`, multi-core `ProcessPoolExecutor`) -> *Phase B* (one-shot batched visual QA on `postprocess_qa_2x_board.jpg`) -> *Phase C* (targeted rework via `rework_from`).
    - **Dual-Engine Routing**: Use `batch_redraw_workflow.py` for complex multi-limb topology and tight pixel lock, or `scripts/gpt_image_pool.py` (isolated per-worker `CODEX_HOME` multi-profile sharding via `--acct-dirs`) for high-resolution full-film batches (`--jpeg-q 90` to shrink uploads 8–10×).
-   - **Anti-Pose-Leak Contract (Mandatory)**: Explicitly instruct the generator to NEVER insert characters, heads, or limbs from Image 1/3 absent in Image 2. For empty whip-pan bridge frames, pass `--target-only-frames <idx,...>`.
-   - **Default Winner (`NB-4`)**: `[prev_sharp, target_blur, next_sharp]` — lock framing/pose strictly to Image 2, borrow lineart identity from Images 1 & 3, and apply subtle hand-drawn anime directional motion streaks on fast edges.
-   - **Full-Frame Debris Fallback (`NB-2`)**: Crisp sakuga restoration when the entire frame is chaotic shattering debris/particles.
-3. **Mandatory Post-Processing (`--mode blur`)**: Run [post_align_composite.py](./scripts/post_align_composite.py) in `blur` mode (static `ECC/SIFT` sub-pixel alignment + CIE LAB color/exposure lock + deblur-gain-aware ShapeLock composite).
+   - **Anti-Pose-Leak, Count-Lock & Close-Up Dark-Shadow Fidelity Contract (Mandatory)**:
+  - Explicitly instruct the generator to NEVER insert characters, duplicate heads, or limbs from Image 1/3 absent in Image 2. For empty whip-pan bridge frames, pass `--target-only-frames <idx,...>` (or route `NB-TAR` in `prompt_templates.py`).
+  - Strictly forbid hallucinating unrequested **earrings, piercings, jewelry, accessories, extra tattoos, stray hair strands, extra sweat drops**, or expression changes absent in the target frame.
+  - **Dark-Region & Shadow Exposure Lock**: Explicitly forbid crushing dark shadows, charred clothing, or blood/skin midtones into pure black chunks. For dark close-ups, pass `--strength-l 0.88 --strength-c 0.94` to `local_color_lock(mode="m2b")` (maintains `ink_abs_dL ≈ 0.0` with smooth frame-to-frame shadow continuity) and enable `--protect-subtitles`.
+- **Alignment Anti-Tear & Non-16:9 Borderless Guards (Built-In)**:
+  - When `static_mask` covers `< 5%` (`--min-static-frac 0.05`) or an alignment shift exceeds `25px` (`--max-shift-px 25.0`) on matching-aspect frames, `post_align_composite.py` and `compositor.py` automatically fall back to **`identity` alignment (`0px` shift)** to eliminate left/right blurry tearing seams (and reject warps leaving `> 6%` invalid border on low-static frames).
+  - When the AI model returns slightly non-`16:9` dimensions (e.g. `1717×916`), `fit_raw_to_target()` strips artificial black bars and chooses the higher-SSIM borderless fit (direct resize vs centered cover-crop), rejecting any warp that introduces black borders. Shifts `25–45px` are permitted ONLY on mismatched-aspect frames delivering `>= +0.02` SSIM gain over `identity`.
+- **Whole-Frame Blur Alpha Relaxation**: On `BLUR_SEVERE` / `BLUR_SUBJECT` / `BLUR_MODERATE` frames, low-static frames (`< 5%`), or under-segmented motion masks (`< 10%` active), `alpha_blur_mode()` widens admission to all high sharpness-gain regions (`hfa > hft * 1.25 + 1.0`, or full `alpha = 1.0` when alignment SSIM `> 0.60` and `MAD < 18.0`) so original blur never bleeds back through.
+- **Default Winner (`NB-4`)**: `[prev_sharp, target_blur, next_sharp]` — lock framing/pose strictly to Image 2, borrow lineart identity from Images 1 & 3, and apply subtle hand-drawn anime directional motion streaks on fast edges.
+- **Full-Frame Debris Fallback (`NB-2`)**: Crisp sakuga restoration when the entire frame is chaotic shattering debris/particles.
+3. **Mandatory Post-Processing (`--mode blur` + `local_color_lock`)**: Run [post_align_composite.py](./scripts/post_align_composite.py) in `blur` mode (or `two_tier_pipeline.py postprocess --workers 0 --protect-subtitles`, which uses `multiprocessing` `spawn` context + `cv2.setNumThreads(1)` to avoid OpenCV+fork deadlocks and applies `local_color_lock` automatically).
 4. **Foreground Local Color Lock ([local_color_lock.py](./scripts/local_color_lock.py))**:
    ```bash
    python3 scripts/local_color_lock.py \
      --aligned aligned_raw.png --target target.png --alpha alpha.png \
      --prev prev_sharp.png --next next_sharp.png \
-     --mode auto --out final_colorlock.png
+     --mode auto --strength-l 0.80 --strength-c 0.92 --out final_colorlock.png
    ```
-   - `mode=auto` selects `m3` (DIS optical-flow warped `prev/next` sharp color guard + ink-masked multi-scale CIE LAB lock + Guided Filter) when `prev/next` are provided, else `m2b` (target-only). Zero HF blur, zero black-ink graying, bit-exact `alpha==0` static background lock.
+   - `mode=auto` selects `m3` (DIS optical-flow warped `prev/next` sharp color guard + ink-masked multi-scale CIE LAB lock + Guided Filter) when `prev/next` are provided, else `m2b` (target-only; recommended with `--strength-l 0.88 --strength-c 0.94` for dark close-ups). Zero HF blur, zero black-ink graying (`ink_abs_dL ≈ 0.0`), bit-exact `alpha==0` static background lock.
 
 ---
 
@@ -179,7 +224,9 @@ When the source video is a silent stream (e.g., `.m4s`) and audio lives in a sep
 
 ```bash
 python3 scripts/two_tier_pipeline.py splice --run-dir work/run --video input_video_silent.m4s \
-  --audio-source source_audio.m4a --output master_with_audio.mp4
+  --from-soft-focus work/run/soft_focus/refined/soft_focus_refine_manifest.json \
+  --from-postprocess work/run/postprocess/postprocess_manifest.json \
+  --auto-quarantine-leaks --audio-source source_audio.m4a --output master_with_audio.mp4
 ```
 
 - Validates input duration alignment before muxing (override with `--allow-audio-trim`).

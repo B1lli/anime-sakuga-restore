@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 from concurrent.futures import ProcessPoolExecutor, as_completed
 import json
+import multiprocessing
 import os
 import shutil
 import subprocess
@@ -770,6 +771,12 @@ def _postprocess_one_worker(task: Dict[str, Any]) -> Tuple[int, str, Dict[str, A
         roi_box=task["roi_box"],
         protect_boxes=task["protect_boxes"],
         thresholds=task["thresholds"],
+        prev_path=task.get("prev_path"),
+        next_path=task.get("next_path"),
+        label=task.get("label", ""),
+        strength_l=float(task.get("strength_l", 0.80)),
+        strength_c=float(task.get("strength_c", 0.92)),
+        protect_subtitles=bool(task.get("protect_subtitles", False)),
     )
     res["frame_idx"] = task["fidx"]
     res["tier"] = task["tier"]
@@ -828,12 +835,21 @@ def cmd_postprocess(args: argparse.Namespace) -> None:
 
             target_path = item.get("target_path") or (jmeta["target_path"] if jmeta else None)
             mm_path = item.get("motion_mask_path") or (jmeta["motion_mask_path"] if jmeta else None)
+            prev_path = item.get("prev_path")
+            next_path = item.get("next_path")
+            if jmeta and jmeta.get("inputs_order") and len(jmeta["inputs_order"]) == 3 and jmeta.get("route") != "AN-3":
+                prev_path = prev_path or jmeta["inputs_order"][0]
+                next_path = next_path or jmeta["inputs_order"][2]
             raw_path = item["raw_path"]
             defect_boxes = item.get("defect_boxes")
             if defect_boxes is None and jmeta and jmeta.get("callout_boxes"):
                 defect_boxes = [cb["box"] for cb in jmeta["callout_boxes"]]
             roi_box = item.get("roi_box") if item.get("roi_box") is not None else (jmeta.get("roi_box") if jmeta else None)
             protect_boxes = item.get("protect_boxes") if item.get("protect_boxes") is not None else (jmeta.get("protect_boxes") if jmeta else [])
+            label = str(item.get("label") or (jmeta.get("label") if jmeta else "") or "")
+            eff_sl = float(args.strength_l if args.strength_l is not None else item.get("strength_l", 0.80))
+            eff_sc = float(args.strength_c if args.strength_c is not None else item.get("strength_c", 0.92))
+            eff_prot_sub = bool(args.protect_subtitles or item.get("protect_subtitles", False))
 
             tag_name = str(item.get("tag_name") or (f"{tier}_f{int(fidx):05d}" if fidx is not None else f"{tier}_{Path(raw_path).stem}"))
             out_dir = Path(item.get("out_dir") or (pp_root / tag_name))
@@ -845,6 +861,10 @@ def cmd_postprocess(args: argparse.Namespace) -> None:
                 "raw_mtime": Path(raw_path).stat().st_mtime_ns,
                 "target": str(Path(target_path).resolve()),
                 "mode": mode,
+                "label": label,
+                "strength_l": eff_sl,
+                "strength_c": eff_sc,
+                "protect_subtitles": eff_prot_sub,
                 "defect_boxes": defect_boxes,
                 "roi_box": roi_box,
                 "protect_boxes": protect_boxes,
@@ -867,6 +887,12 @@ def cmd_postprocess(args: argparse.Namespace) -> None:
                 "raw_path": raw_path,
                 "target_path": target_path,
                 "mm_path": mm_path,
+                "prev_path": prev_path,
+                "next_path": next_path,
+                "label": label,
+                "strength_l": eff_sl,
+                "strength_c": eff_sc,
+                "protect_subtitles": eff_prot_sub,
                 "defect_boxes": defect_boxes or [],
                 "roi_box": roi_box,
                 "protect_boxes": protect_boxes or [],
@@ -881,7 +907,8 @@ def cmd_postprocess(args: argparse.Namespace) -> None:
         if tasks:
             if n_workers > 1 and len(tasks) > 1:
                 print(f"[postprocess] parallel dispatch: {len(tasks)} frame(s) across {n_workers} worker processes")
-                with ProcessPoolExecutor(max_workers=n_workers) as pool:
+                mp_ctx = multiprocessing.get_context("spawn")
+                with ProcessPoolExecutor(max_workers=n_workers, mp_context=mp_ctx) as pool:
                     futs = [pool.submit(_postprocess_one_worker, t) for t in tasks]
                     for fut in as_completed(futs):
                         pos, tag_name, res = fut.result()
@@ -969,6 +996,13 @@ def cmd_splice(args: argparse.Namespace) -> None:
         sf_m = read_json(args.from_soft_focus)
         for k, v in sf_m.get("frames", {}).items():
             tier05_map[int(k)] = str(Path(v).resolve())
+    elif not getattr(args, "no_soft_focus", False):
+        auto_sf = run_dir / "soft_focus" / "refined" / "soft_focus_refine_manifest.json"
+        if auto_sf.exists():
+            sf_m = read_json(auto_sf)
+            for k, v in sf_m.get("frames", {}).items():
+                tier05_map[int(k)] = str(Path(v).resolve())
+            print(f"[splice] auto-loaded Tier-0.5 manifest ({len(tier05_map)} frames): {auto_sf}")
     if args.tier05_json:
         for k, v in read_json(args.tier05_json).items():
             tier05_map[int(k)] = str(Path(v).resolve())
@@ -1484,6 +1518,11 @@ def cmd_soft_focus_refine(args: argparse.Namespace) -> None:
         alt = run_dir / "soft_focus" / "soft_focus_report.json"
         if alt.exists():
             rep_path = alt
+    if not rep_path.exists():
+        raise FileNotFoundError(
+            f"soft_focus_report.json not found at {rep_path}. "
+            "Run `two_tier_pipeline.py profile` or `soft-focus-detect` first, or pass --soft-focus-report."
+        )
     rep = read_json(rep_path)
     target_indices = [int(x) for x in rep.get("soft_focus_frames", [])]
     shot_ids = {int(fm["idx"]): int(fm["shot_id"]) for fm in rep.get("frames", []) if "idx" in fm and "shot_id" in fm}
@@ -1512,10 +1551,13 @@ def cmd_soft_focus_refine(args: argparse.Namespace) -> None:
         backend=args.backend,
         shot_ids=shot_ids or None,
         sub_band_frac=args.sub_band_frac,
+        protect_boxes=[list(b) for b in parse_boxes(args.protect_boxes)] or None,
         dup_mad_th=args.dup_mad_th,
         dup_p98_th=args.dup_p98_th,
         max_hold=args.max_hold,
         max_fallback_dist=args.max_fallback_dist,
+        strength_l=args.strength_l,
+        strength_c=args.strength_c,
         realesrgan_bin=args.realesrgan_bin,
         models_dir=args.models_dir,
         model_name=args.model_name,
@@ -1644,6 +1686,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--min-ssim-anatomy", type=float, default=0.94)
     sp.add_argument("--max-mad-anatomy", type=float, default=5.5)
     sp.add_argument("--workers", type=int, default=0, help="Parallel worker processes (0=auto up to CPU count)")
+    sp.add_argument("--strength-l", type=float, default=None, help="Override local_color_lock lightness strength (e.g. 0.88 for dark close-ups)")
+    sp.add_argument("--strength-c", type=float, default=None, help="Override local_color_lock chroma strength (e.g. 0.94 for dark close-ups)")
+    sp.add_argument("--protect-subtitles", action="store_true", help="Preserve burned-in subtitles verbatim")
     sp.add_argument("--strict-gate", action="store_true")
     sp.add_argument("--force", action="store_true")
     sp.set_defaults(func=cmd_postprocess)
@@ -1658,7 +1703,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--max-fallback-dist", type=int, default=2, help="Max frame distance allowed for Tier-0 hold/inherit")
     sp.add_argument("--max-hold", type=int, default=3, help="Max consecutive identical source frames allowed")
     sp.add_argument("--skip-temporal-qa", action="store_true", help="Skip post-encode orig-vs-final freeze scan gate")
-    sp.add_argument("--from-soft-focus", default="", help="soft_focus_refine_manifest.json for Tier-0.5 frames")
+    sp.add_argument("--from-soft-focus", default="", help="soft_focus_refine_manifest.json for Tier-0.5 frames (auto-discovered if present in run-dir)")
+    sp.add_argument("--no-soft-focus", action="store_true", help="Disable auto-discovery of run-dir soft_focus_refine_manifest.json")
     sp.add_argument("--tier05-json", default="")
     sp.add_argument("--tier05", action="append", default=[], help="IDX=PNG_PATH Tier-0.5 override (repeatable)")
     sp.add_argument("--from-postprocess", default="")
@@ -1738,6 +1784,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--models-dir", default="")
     sp.add_argument("--model-name", default=REALESRGAN_MODEL_DEFAULT)
     sp.add_argument("--sub-band-frac", type=float, default=0.17)
+    sp.add_argument("--protect-boxes", default="", help="Optional semicolon-separated x1,y1,x2,y2 regions to preserve verbatim")
+    sp.add_argument("--strength-l", type=float, default=0.80)
+    sp.add_argument("--strength-c", type=float, default=0.92)
     sp.add_argument("--dup-mad-th", type=float, default=0.85)
     sp.add_argument("--dup-p98-th", type=float, default=6.0)
     sp.add_argument("--max-hold", type=int, default=3)

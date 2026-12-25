@@ -7,6 +7,7 @@ Uses exact skill modules: post_align_composite.py + local_color_lock.py.
 import argparse
 import concurrent.futures
 import json
+import multiprocessing
 import os
 import subprocess
 import sys
@@ -20,6 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import post_align_composite as pac
 import local_color_lock as lcl
 from pipeline_core import enforce_temporal_guards
+from soft_focus_refine import apply_mask_protect
 from visual_qa import audit_temporal_integrity, quarantine_frame_maps, scan_cross_cut_leaks
 
 
@@ -143,6 +145,7 @@ def get_ffmpeg() -> str:
 
 def postprocess_one(args):
     job, raw_path, out_path, alpha_dir = args
+    cv2.setNumThreads(1)
     idx = job["frame"]
     if os.path.exists(out_path) and os.path.getsize(out_path) > 50_000:
         return {"frame": idx, "ok": True, "cached": True, "out": out_path}
@@ -155,53 +158,59 @@ def postprocess_one(args):
         return {"frame": idx, "ok": False, "err": "missing_tgt_or_raw"}
 
     h, w = tgt.shape[:2]
-    if raw.shape[:2] != (h, w):
-        raw = cv2.resize(raw, (w, h), interpolation=cv2.INTER_LANCZOS4)
+    source_dims = f"{raw.shape[1]}x{raw.shape[0]}"
+    raw, aspect_diff, fit_mode = pac.fit_raw_to_target(raw, tgt)
 
     mm = cv2.imread(job["mask"], cv2.IMREAD_GRAYSCALE) if os.path.exists(job["mask"]) else np.ones((h, w), dtype=np.uint8) * 255
     if mm.shape[:2] != (h, w):
         mm = cv2.resize(mm, (w, h), interpolation=cv2.INTER_AREA)
 
     mode = job.get("mode", "blur_nb4")
+    label = str(job.get("label", ""))
+    max_shift_px = float(job.get("max_shift_px", 25.0))
+    min_static_frac = float(job.get("min_static_frac", 0.05))
     if mode == "anatomy":
         static_mask = np.ones((h, w), dtype=np.uint8) * 255
-        # Keep alignment anchored to image-wide unchanged structure
-        method, aligned, shift_px = pac.estimate_alignment(raw, tgt, static_mask)
+        static_frac = 1.0
+        method, aligned, shift_px = pac.estimate_alignment(
+            raw, tgt, static_mask,
+            max_shift_px=max_shift_px, min_static_frac=min_static_frac, aspect_diff=aspect_diff,
+        )
         aligned_cl = pac.color_lock_lab(aligned, tgt, static_mask)
         alpha = pac.alpha_anatomy_mode(aligned_cl, tgt, [], None, [])
     else:
         static_mask = (mm < 35).astype(np.uint8) * 255
-        method, aligned, shift_px = pac.estimate_alignment(raw, tgt, static_mask)
+        static_frac = float((static_mask > 0).mean())
+        method, aligned, shift_px = pac.estimate_alignment(
+            raw, tgt, static_mask,
+            max_shift_px=max_shift_px, min_static_frac=min_static_frac, aspect_diff=aspect_diff,
+        )
         aligned_cl = pac.color_lock_lab(aligned, tgt, static_mask)
-        alpha = pac.alpha_blur_mode(mm, aligned_cl, tgt)
-        # Whole-frame blur safeguard: if GPT flagged BLUR_SEVERE and alignment is tight,
-        # also admit pixels where the redraw clearly recovered high-frequency ink detail!
-        raw_mad = pac.masked_mad(aligned_cl, tgt, np.ones((h, w), dtype=np.uint8) * 255)
-        if job.get("label") == "BLUR_SEVERE" and raw_mad < 18.0:
-            gt = cv2.cvtColor(tgt, cv2.COLOR_BGR2GRAY).astype(np.float32)
-            ga = cv2.cvtColor(aligned_cl, cv2.COLOR_BGR2GRAY).astype(np.float32)
-            hft = cv2.GaussianBlur(np.abs(cv2.Laplacian(gt, cv2.CV_32F, ksize=3)), (0, 0), 10.0)
-            hfa = cv2.GaussianBlur(np.abs(cv2.Laplacian(ga, cv2.CV_32F, ksize=3)), (0, 0), 10.0)
-            gg = (hfa > (hft * 1.25 + 1.0)).astype(np.float32)
-            gg = cv2.GaussianBlur(cv2.dilate(gg, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (25, 25))), (0, 0), 12.0)
-            alpha = np.clip(np.maximum(alpha, gg), 0.0, 1.0)
-            # If motion mask covered very little (<10%) on a wholly blurred frame, allow full aligned redraw
-            if (mm > 50).mean() < 0.10 and pac.masked_ssim(aligned_cl, tgt, np.ones((h, w), dtype=np.uint8) * 255) > 0.60:
-                alpha = np.ones((h, w), dtype=np.float32)
+        alpha = pac.alpha_blur_mode(mm, aligned_cl, tgt, label=label, static_frac=static_frac)
 
     a3 = alpha[:, :, None]
     comp_base = np.clip(aligned_cl.astype(np.float32) * a3 + tgt.astype(np.float32) * (1.0 - a3), 0, 255).astype(np.uint8)
 
     # Foreground local CIE LAB color lock (zero HF blur, zero ink graying, bit-exact alpha==0)
+    # Dark close-ups can pass strength_l=0.88, strength_c=0.94 to preserve shadow/blood exposure.
+    strength_l = float(job.get("strength_l", 0.80))
+    strength_c = float(job.get("strength_c", 0.92))
     alpha_u8 = np.clip(alpha * 255.0 + 0.5, 0, 255).astype(np.uint8)
     try:
         comp_final, cl_info = lcl.local_color_lock_lab(
             comp_base, tgt, fg_alpha=alpha_u8, prev_bgr=prv, next_bgr=nxt,
-            mode="auto", strength_l=0.80, strength_c=0.92,
+            mode=str(job.get("color_lock_mode", "auto")),
+            strength_l=strength_l, strength_c=strength_c,
         )
     except Exception as e:
         comp_final = comp_base
         cl_info = {"error": str(e)}
+
+    sub_protected = False
+    if job.get("protect_subtitles"):
+        comp_final, sub_protected, _sub_px = apply_mask_protect(
+            comp_final, tgt, protect_boxes=job.get("protect_boxes") or None
+        )
 
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     cv2.imwrite(out_path, comp_final, [cv2.IMWRITE_PNG_COMPRESSION, 3])
@@ -209,18 +218,24 @@ def postprocess_one(args):
         os.makedirs(alpha_dir, exist_ok=True)
         cv2.imwrite(os.path.join(alpha_dir, f"f{idx:04d}_alpha.png"), alpha_u8)
 
-    s_mask = static_mask if (static_mask > 0).mean() >= 0.10 else np.ones((h, w), dtype=np.uint8) * 255
+    s_mask = static_mask if static_frac >= 0.10 else np.ones((h, w), dtype=np.uint8) * 255
     return {
         "frame": idx,
         "ok": True,
         "cached": False,
         "mode": mode,
+        "source_dims": source_dims,
+        "aspect_diff": round(float(aspect_diff), 5),
+        "fit_mode": fit_mode,
+        "static_frac": round(static_frac, 4),
         "align_method": method,
         "shift_px": round(float(shift_px), 3),
         "raw_static_ssim": round(pac.masked_ssim(raw, tgt, s_mask), 4),
         "final_static_ssim": round(pac.masked_ssim(comp_final, tgt, s_mask), 4),
         "final_static_mad": round(pac.masked_mad(comp_final, tgt, s_mask), 3),
         "alpha_mean": round(float(alpha.mean()), 4),
+        "sub_protected": sub_protected,
+        "black_border_introduced": pac.has_introduced_black_border(comp_final, tgt),
         "color_lock": cl_info if isinstance(cl_info, dict) else {},
         "out": out_path,
     }
@@ -261,6 +276,9 @@ def main():
     ap.add_argument("--leak-ratio-th", type=float, default=0.85)
     ap.add_argument("--skip-temporal-qa", action="store_true", help="Skip post-encode orig-vs-final freeze QA gate")
     ap.add_argument("--skip-compare", action="store_true", help="Skip comparison showcase video and sheets for fast re-splice")
+    ap.add_argument("--protect-subtitles", action="store_true", help="Preserve crisp burned-in subtitles verbatim")
+    ap.add_argument("--strength-l", type=float, default=None, help="Override local_color_lock lightness strength (e.g. 0.88 for dark close-ups)")
+    ap.add_argument("--strength-c", type=float, default=None, help="Override local_color_lock chroma strength (e.g. 0.94 for dark close-ups)")
     args = ap.parse_args()
 
     os.makedirs(args.composited_dir, exist_ok=True)
@@ -274,18 +292,27 @@ def main():
     alpha_dir = os.path.join(args.composited_dir, "alphas")
     missing_raw = []
     for j in jobs:
-        idx = j["frame"]
+        j_eff = dict(j)
+        if args.protect_subtitles:
+            j_eff["protect_subtitles"] = True
+        if args.strength_l is not None:
+            j_eff["strength_l"] = args.strength_l
+        if args.strength_c is not None:
+            j_eff["strength_c"] = args.strength_c
+        idx = j_eff["frame"]
         raw_p = os.path.join(args.raw_dir, f"f{idx:04d}.png")
         out_p = os.path.join(args.composited_dir, f"f{idx:04d}_final.png")
         if os.path.exists(raw_p) and os.path.getsize(raw_p) > 50_000:
-            tasks.append((j, raw_p, out_p, alpha_dir))
+            tasks.append((j_eff, raw_p, out_p, alpha_dir))
         else:
             missing_raw.append(idx)
 
     t0 = time.time()
     pp_results = []
     print(f"[PP] post-processing {len(tasks)} frames with {args.workers} workers (missing_raw={len(missing_raw)})", flush=True)
-    with concurrent.futures.ProcessPoolExecutor(max_workers=args.workers) as ex:
+    # Use spawn context to avoid OpenCV + fork BrokenProcessPool deadlocks (V2.5 lesson)
+    mp_ctx = multiprocessing.get_context("spawn")
+    with concurrent.futures.ProcessPoolExecutor(max_workers=args.workers, mp_context=mp_ctx) as ex:
         for r in ex.map(postprocess_one, tasks):
             pp_results.append(r)
     pp_ok = {r["frame"]: r["out"] for r in pp_results if r.get("ok")}

@@ -106,11 +106,8 @@ def build_compare_sheet(orig_path: str, up_path: str, out_img: str):
     total = int(min(cap_o.get(cv2.CAP_PROP_FRAME_COUNT), cap_u.get(cv2.CAP_PROP_FRAME_COUNT)))
     fps = float(cap_o.get(cv2.CAP_PROP_FPS) or 24.0)
 
-    # Pick 3 timestamps across the video (or custom sharp action frames for our benchmark if long enough)
-    if total >= 3500:
-        sample_idxs = [639, 1413, 2569]
-    else:
-        sample_idxs = [max(0, int(total * f)) for f in (0.2, 0.5, 0.8)]
+    # Pick 3 evenly distributed sample timestamps across the video (18%, 50%, 82%)
+    sample_idxs = [max(0, int(total * f)) for f in (0.18, 0.50, 0.82)]
 
     rows = []
     crop_w, crop_h = 960, 540  # 1:1 native 4K crop (equivalent to 2x zoom vs 1080p!)

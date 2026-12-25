@@ -36,7 +36,7 @@ flowchart LR
 ## What Makes It Different
 
 - **De-Confounded Soft-Focus Detection (`soft_focus_detect.py`)**: Strips subtitle bands (`17%`), letterbox bars, impact flashes, and flat fades; isolates the Top-3 sharpest ink tiles so shallow-DoF background bokeh never triggers false positives. Routes soft-focus shots to **Tier-0.5 deterministic SR** instead of flickering per-frame AI redraws.
-- **Tier-1 / Tier-2 Surgical AI Redraw + Sub-Pixel Compositing**: Triplet conditioning (`[prev_sharp, target, next_sharp]`), barrier-free sliding-window AIMD scheduler (`batch_redraw_workflow.py`), static-region `ECC/SIFT` alignment, `CIE LAB` color lock, deblur-gain `ShapeLock`, and foreground local color lock (`local_color_lock.py`, zero black-ink graying, bit-exact `alpha==0` static background).
+- **Tier-1 / Tier-2 Surgical AI Redraw + Anti-Tear & Borderless Compositing**: Triplet conditioning (`[prev_sharp, target, next_sharp]`), recall-first dual-model consensus (`resolve_dual_model_consensus`), anti-hallucination & dark-shadow exposure lock (`NB-4`/`NB-2`/`NB-TAR`/`AN-3`/`AN-2`), low-static (`< 5%`) / large-shift (`> 25px`) `identity` alignment fallback, non-`16:9` borderless `fit_raw_to_target()`, whole-frame blur alpha relaxation, `local_color_lock` (`m3`/`m2b`, `ink_abs_dL ≈ 0.0`, bit-exact `alpha==0` static background), and `spawn`-safe multi-core postprocessing.
 - **Four Hard Temporal Freeze Guards (`enforce_temporal_guards()`)**:
   1. Max borrow distance `abs(src_idx - target_idx) <= 2` within the same `shot_id`.
   2. Intra-shot strict non-decreasing monotonicity (`src_idx[i] >= src_idx[i-1]`, re-checked after hold capping).
@@ -75,25 +75,28 @@ git clone https://github.com/B1lli/anime-sakuga-restore.git ~/.codex/skills/anim
 # 1) Profile video + auto soft-focus detection
 python3 scripts/two_tier_pipeline.py profile --run-dir work/run --video input_anime.mp4
 
-# 2) Tier-0.5 zero-flicker soft-focus refinement (optional)
+# 2) Tier-0.5 zero-flicker soft-focus refinement (DEFAULT for SOFT_FOCUS_LOWRES shots!)
+#    Uses realesrgan-x4plus-anime (4x -> Lanczos4) or Anime4K P2_UL_Darken_ThinHQ
+#    + subtitle protection + local_color_lock(m2b). Never use independent per-frame AI redraw!
 python3 scripts/two_tier_pipeline.py soft-focus-refine --run-dir work/run --video input_anime.mp4 --backend auto
 
-# 3) Prepare Tier-1/2 redraw triplet kits & postprocess in parallel
+# 3) Prepare Tier-1/2 redraw triplet kits & postprocess in parallel (spawn-safe + local_color_lock)
 python3 scripts/two_tier_pipeline.py prepare-jobs --run-dir work/run --manifest jobs_spec.json
-python3 scripts/two_tier_pipeline.py postprocess --run-dir work/run --batch batch_spec.json --workers 0
+python3 scripts/two_tier_pipeline.py postprocess --run-dir work/run --batch batch_spec.json --workers 0 --protect-subtitles
 
 # 4) Standalone cross-cut next_sharp leak audit
 python3 scripts/visual_qa.py --orig input_anime.mp4 --metrics work/run/profile/metrics.json \
   --ai-map-json work/ai_map.json --out-json work/cross_cut_leak_audit.json
 
-# 5) Splice with auto leak quarantine, temporal freeze guards & external lossless audio
+# 5) Splice with Tier-0.5 auto-discovery, auto leak quarantine, temporal freeze guards & external lossless audio
 python3 scripts/two_tier_pipeline.py splice --run-dir work/run --video input_video_silent.m4s \
   --from-soft-focus work/run/soft_focus/refined/soft_focus_refine_manifest.json \
   --from-postprocess work/run/postprocess/postprocess_manifest.json \
   --auto-quarantine-leaks --audio-source source_audio.m4a --output master_1080p.mp4
 
-# 6) Optional Anime4K 4K super-resolution
-python3 scripts/anime4k_upscale.py --input master_1080p.mp4 --output master_4k.mp4 --mode A --target-height 2160
+# 6) Default Anime4K Mode A 4K super-resolution (anime only)
+python3 scripts/anime4k_upscale.py --input master_1080p.mp4 --output master_4k.mp4 \
+  --mode A --target-height 2160 --compare-img work/anime4k_1080p_vs_4k_zoom.jpg
 
 # 7) Render 9:21 (1080x2520) stacked-square before/after showcase videos
 python3 scripts/render_vertical_showcase.py \
