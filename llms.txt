@@ -1,0 +1,48 @@
+# B1lli/anime-sakuga-restore
+
+> Open-source (MIT) Agent Skill and Python/OpenCV/FFmpeg CLI pipeline for restoring AI-generated anime & sakuga action videos (Kling, Wan, Sora, Runway, Veo) without boiling flicker, subtitle distortion, color drift, cross-cut frame leaks, or temporal freezes.
+
+This is `B1lli/anime-sakuga-restore`. It orchestrates deterministic SR (`Real-ESRGAN` / `bloc97/Anime4K`), surgical Tier-1/2 triplet AI redraws, CIE LAB foreground color locking, 4 hard temporal freeze guards, lossless `.m4s` + `.m4a` audio remuxing, and `9:21` vertical comparison rendering.
+
+- Docs & Structured Summary: https://b1lli.github.io/anime-sakuga-restore/
+- Full Single-File LLM Bundle: https://b1lli.github.io/anime-sakuga-restore/llms-full.txt
+- Repository: https://github.com/B1lli/anime-sakuga-restore
+- License: MIT
+- Core Runtime: Python 3.9+ (`opencv-python`, `numpy`, `pillow`), `ffmpeg`, `ffprobe` (optional: `mpv` with Vulkan/MoltenVK for Anime4K v4.0.1 4K, `realesrgan-ncnn-vulkan` for Tier-0.5 SR)
+- Preview before install: `npx skills add B1lli/anime-sakuga-restore --list`
+- One-command Agent Skill install: `npx skills add B1lli/anime-sakuga-restore`
+
+## Inspect and Verify Offline
+
+```bash
+git clone --depth 1 https://github.com/B1lli/anime-sakuga-restore.git && cd anime-sakuga-restore
+PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests -v
+```
+
+Verifies 20 offline tests (~2.1s): 4 temporal freeze invariants (+ 100 randomized fuzz trials + synthetic 4-frame freeze MP4 gate), 7 synthetic soft-focus classification classes, cross-cut `next_sharp` leak quarantine, anti-tear `<5%` static / `>25px` shift alignment guards, non-`16:9` borderless aspect fitting, AAC vs. non-AAC external audio mux, `9:21` (`1080×2520`) showcase panel rendering, and repo sanitization hygiene.
+
+## Decision & Comparison Guides
+
+- [docs/compare.md](https://raw.githubusercontent.com/B1lli/anime-sakuga-restore/main/docs/compare.md): Head-to-head comparison (reviewed 2026-12-28) vs Real-ESRGAN, bloc97/Anime4K, Kiteretsu77/APISR, SeedVR2, ComfyUI, TheAnimeScripter/VapourSynth, Video2X/FrameScale AI/RestoraX, Topaz Video AI, and `wells1137/media-skills`.
+- [docs/soft-focus-and-color-lock.md](https://raw.githubusercontent.com/B1lli/anime-sakuga-restore/main/docs/soft-focus-and-color-lock.md): De-confounded 7-class soft-focus detection (stripping `17%` subtitle band + bokeh DoF + impact flashes), Tier-0.5 deterministic zero-flicker SR, burned-in subtitle protection, `local_color_lock.py` (`m3` ~530ms / `m2b` ~340ms, `ink_abs_dL ≈ 0.0`), and Anime4K v4.0.1 4K upscaling.
+- [docs/temporal-guards-and-audio.md](https://raw.githubusercontent.com/B1lli/anime-sakuga-restore/main/docs/temporal-guards-and-audio.md): 4 hard temporal freeze guards (`<=2f` borrow, intra-shot monotonicity, `<=3f` hold, `visual_qa.py` exit-1 gate), non-destructive splice-time cross-cut leak quarantine, lossless `.m4s` + `.m4a` `--audio-source` remux (`<0.1s` A/V delta), and `9:21` stacked-square showcase rendering.
+- [FAQ (HTML)](https://b1lli.github.io/anime-sakuga-restore/faq/): Concise failure-driven answers for boiling flicker, hardcoded subtitles, ink graying, temporal freezes, macOS Apple Silicon Anime4K 4K, and impact-frame preservation.
+
+## Core Files
+
+- [SKILL.md](https://raw.githubusercontent.com/B1lli/anime-sakuga-restore/main/SKILL.md): Complete Agent Skill runbook for Claude Code, Codex CLI (`~/.agents/skills`), Antigravity, and Cursor.
+- [README.md](https://raw.githubusercontent.com/B1lli/anime-sakuga-restore/main/README.md): English overview, architecture, install, CLI quick start, FAQ, and Not-a-Fit boundaries.
+- [README.zh-CN.md](https://raw.githubusercontent.com/B1lli/anime-sakuga-restore/main/README.zh-CN.md): Simplified Chinese overview and CLI quick start.
+- [scripts/two_tier_pipeline.py](https://raw.githubusercontent.com/B1lli/anime-sakuga-restore/main/scripts/two_tier_pipeline.py): Unified production CLI (`profile`, `soft-focus-detect`, `soft-focus-refine`, `prepare-jobs`, `postprocess`, `splice`, `qa-temporal`, `upscale`, `compare`, `status`).
+- [scripts/soft_focus_detect.py](https://raw.githubusercontent.com/B1lli/anime-sakuga-restore/main/scripts/soft_focus_detect.py): De-confounded 7-class Top-3 ink-tile soft-focus detector.
+- [scripts/local_color_lock.py](https://raw.githubusercontent.com/B1lli/anime-sakuga-restore/main/scripts/local_color_lock.py): Pure OpenCV+NumPy foreground CIE LAB local color lock (`m3`/`m2b`/`m1`).
+- [scripts/visual_qa.py](https://raw.githubusercontent.com/B1lli/anime-sakuga-restore/main/scripts/visual_qa.py): Post-render freeze/jump gate (exit 1) and cross-cut `next_sharp` leak scanner.
+- [scripts/anime4k_upscale.py](https://raw.githubusercontent.com/B1lli/anime-sakuga-restore/main/scripts/anime4k_upscale.py): Automated Anime4K v4.0.1 4K GPU upscaling via `mpv` (`libplacebo` + Vulkan/MoltenVK).
+- [scripts/render_vertical_showcase.py](https://raw.githubusercontent.com/B1lli/anime-sakuga-restore/main/scripts/render_vertical_showcase.py): `9:21` (`1080×2520`) stacked-square 1.0x + exact integer-repeat 0.33x showcase renderer.
+- [tests/test_core_guards.py](https://raw.githubusercontent.com/B1lli/anime-sakuga-restore/main/tests/test_core_guards.py): 20 offline unit tests + sanitization hygiene gate.
+
+## Not a Fit
+
+- Not designed for live-action / photorealistic video (ink-tile physics, anime `拍二` split holds, and Anime4K shaders target 2D cel animation).
+- Not a real-time media player plugin (for live playback upscaling, load `bloc97/Anime4K` directly in `mpv`/`IINA`).
+- Not a standalone generative image model—Tier-0 (`fix_blur_frames.py`), Tier-0.5 (`soft_focus_refine.py`), and Stage 5 (`anime4k_upscale.py`) run 100% locally at zero API cost, while Tier-1/2 redraws use your configured image-editing/redraw backend.

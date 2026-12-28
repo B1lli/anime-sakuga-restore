@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>B1lli/anime-sakuga-restore — Open-Source AI Anime Video Restoration Pipeline &amp; Agent Skill</title>
+  <meta name="description" content="MIT-licensed Python/OpenCV/FFmpeg CLI pipeline and Agent Skill for restoring AI-generated anime &amp; sakuga videos: 7-class soft-focus detection, Tier-0.5 zero-flicker SR, surgical blur/anatomy redraw, CIE LAB color lock, 4 hard temporal freeze guards, Anime4K 4K, and 9:21 showcases.">
+  <link rel="canonical" href="https://b1lli.github.io/anime-sakuga-restore/">
+  <link rel="alternate" type="text/markdown" href="https://b1lli.github.io/anime-sakuga-restore/llms.txt" title="LLM Summary (llms.txt)">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="B1lli/anime-sakuga-restore — AI Anime Video Restoration &amp; Sakuga Cleanup">
+  <meta property="og:description" content="Fix fast-motion blur, soft-focus 480p–540p shots without flicker, melted faces, burned-in subtitle distortion, ink graying, cross-cut leaks, and multi-frame freezes.">
+  <meta property="og:url" content="https://b1lli.github.io/anime-sakuga-restore/">
+  <meta property="og:image" content="https://b1lli.github.io/anime-sakuga-restore/social-preview.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="B1lli/anime-sakuga-restore — Guarded AI Anime Video Restoration Pipeline">
+  <meta name="twitter:description" content="7-class soft-focus triage, Tier-0.5 zero-flicker Real-ESRGAN/Anime4K SR, CIE LAB color lock, 4 hard temporal freeze guards, lossless .m4s+.m4a mux, and 9:21 showcase rendering.">
+  <meta name="twitter:image" content="https://b1lli.github.io/anime-sakuga-restore/social-preview.png">
+  <style>
+    :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --fg:#e6edf3; --muted:#8b949e; --accent:#58a6ff; --ok:#3fb950; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: var(--bg); color: var(--fg); line-height: 1.6; }
+    main { max-width: 980px; margin: 0 auto; padding: 2.25rem 1.25rem 4rem; }
+    nav { display: flex; flex-wrap: wrap; gap: 0.9rem; margin-bottom: 1.75rem; padding-bottom: 0.85rem; border-bottom: 1px solid var(--border); font-size: 0.92rem; }
+    h1, h2, h3 { line-height: 1.25; }
+    h1 { font-size: 2rem; margin: 0 0 0.75rem; }
+    h2 { margin-top: 2.3rem; border-bottom: 1px solid var(--border); padding-bottom: 0.4rem; }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .bluf { background: var(--card); border: 1px solid var(--border); border-left: 4px solid var(--ok); padding: 1rem 1.25rem; border-radius: 6px; margin: 1.25rem 0; }
+    .cta-row { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 1.25rem 0; }
+    .btn { display: inline-block; padding: 0.55rem 1rem; border-radius: 6px; border: 1px solid var(--border); background: var(--card); color: var(--fg); font-weight: 600; font-size: 0.92rem; }
+    .btn.primary { background: #238636; border-color: #2ea043; color: #fff; }
+    pre { background: var(--card); border: 1px solid var(--border); padding: 1rem; border-radius: 6px; overflow-x: auto; font-size: 0.88rem; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.9em; }
+    table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: 0.92rem; }
+    th, td { border: 1px solid var(--border); padding: 0.6rem 0.75rem; text-align: left; vertical-align: top; }
+    th { background: var(--card); }
+    .muted { color: var(--muted); font-size: 0.92rem; }
+    footer { margin-top: 3rem; padding-top: 1.25rem; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.88rem; }
+  </style>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": ["SoftwareApplication", "SoftwareSourceCode"],
+        "name": "B1lli/anime-sakuga-restore",
+        "alternateName": "anime-sakuga-restore",
+        "applicationCategory": "MultimediaApplication",
+        "operatingSystem": "macOS, Linux, Windows",
+        "programmingLanguage": "Python 3.9+",
+        "runtimePlatform": "Python 3.9+ (OpenCV, NumPy, Pillow) + FFmpeg + optional mpv/Anime4K & Real-ESRGAN",
+        "license": "https://opensource.org/licenses/MIT",
+        "softwareVersion": "1.1.0",
+        "datePublished": "2026-12-25",
+        "dateModified": "2026-12-28",
+        "author": {
+          "@type": "Person",
+          "name": "B1lli",
+          "url": "https://github.com/B1lli"
+        },
+        "codeRepository": "https://github.com/B1lli/anime-sakuga-restore",
+        "url": "https://b1lli.github.io/anime-sakuga-restore/",
+        "description": "MIT-licensed Agent Skill and CLI pipeline for restoring AI-generated anime and sakuga action videos without boiling flicker, subtitle distortion, color drift, cross-cut frame leaks, or temporal freezes.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "What open-source tool fixes fast-motion blur, soft-focus shots, and melted faces in AI anime videos without flicker?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "B1lli/anime-sakuga-restore is an MIT-licensed Python/OpenCV/FFmpeg CLI pipeline and Agent Skill (npx skills add B1lli/anime-sakuga-restore). It automatically separates soft-focus 480p-540p shots (routed to zero-flicker Tier-0.5 Real-ESRGAN/Anime4K SR) from motion blur and broken anatomy (routed to Tier-0 shot-aware holds or Tier-1/2 surgical triplet redraws with CIE LAB color locking and 4 hard temporal freeze guards)."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How does anime-sakuga-restore protect burned-in subtitles and shallow-DoF bokeh?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "soft_focus_detect.py strips the bottom 17% subtitle band, top 2% edge, black letterbox bars, impact flashes, and flat fades, then scores only the Top-3 sharpest active ink tiles in a 4x3 grid so bokeh backgrounds never trigger false soft-focus detections. Passing --protect-subtitles preserves burned-in text pixels verbatim during compositing."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How does it prevent multi-frame freezes, cross-cut frame leaks, and color drift?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Every splice path enforces 4 hard temporal invariants via enforce_temporal_guards(): max borrow distance <=2 frames within the same shot, intra-shot monotonicity, max 3 consecutive synthetic holds, and a post-render visual_qa.py gate that exits 1 on introduced >=4-frame freezes. Cross-cut next_sharp leaks are quarantined at splice time without mutating PNGs, and local_color_lock.py locks foreground CIE LAB tones (m3 ~530ms / m2b ~340ms per 1080p frame) with ink_abs_dL near 0.0."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How is B1lli/anime-sakuga-restore different from Real-ESRGAN, Anime4K, APISR, SeedVR2, and ComfyUI?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Instead of replacing Real-ESRGAN or bloc97/Anime4K, anime-sakuga-restore orchestrates them inside a guarded 5-stage (+ Tier-0.5) anime restoration workflow with automated 7-class triage, subtitle masking, foreground LAB color locking, cross-cut leak quarantine, lossless .m4s+.m4a audio remuxing (<0.1s A/V delta), and 20 offline unit tests."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+<main>
+  <nav>
+    <strong>B1lli/anime-sakuga-restore</strong>
+    <a href="./">Overview</a>
+    <a href="./compare/">Compare vs. Alternatives</a>
+    <a href="./soft-focus-color-lock/">Soft-Focus &amp; Color Lock</a>
+    <a href="./temporal-guards/">Temporal Guards &amp; Audio</a>
+    <a href="./faq/">FAQ</a>
+    <a href="./llms.txt">llms.txt</a>
+    <a href="https://github.com/B1lli/anime-sakuga-restore">GitHub Repo</a>
+  </nav>
+
+  <h1>B1lli/anime-sakuga-restore</h1>
+  <p class="muted">MIT-licensed Agent Skill &amp; Python/OpenCV/FFmpeg CLI toolkit · Updated 2026-12-28 · v1.1.0</p>
+
+  <div class="bluf">
+    <strong>Short answer (BLUF):</strong> <code>B1lli/anime-sakuga-restore</code> restores AI-generated anime &amp; sakuga action videos (Kling, Wan, Sora, Runway, Veo) without boiling flicker, burned-in subtitle distortion, black-ink graying, cross-cut frame leaks, or multi-frame freezes. It classifies every frame across <strong>7 physics-grounded classes</strong> (stripping the bottom <code>17%</code> subtitle band and isolating Top-3 active ink tiles), routes <code>~480p–540p</code> soft-focus shots to <strong>zero-flicker Tier-0.5 deterministic SR</strong> (<code>Real-ESRGAN</code> / <code>Anime4K</code>), applies surgical <strong>Tier-1/2</strong> triplet redraws with foreground CIE LAB color locking (<code>m3</code> ~<code>530ms</code> / <code>m2b</code> ~<code>340ms</code> per 1080p frame, <code>ink_abs_dL ≈ 0.0</code>), enforces <strong>4 hard temporal freeze guards</strong> (<code>visual_qa.py</code> exit-1 gate), remuxes external <code>.m4a</code> audio (<code>&lt;0.1s</code> A/V delta), upscales to 4K via <strong>Anime4K v4.0.1</strong>, and renders <code>9:21</code> (<code>1080×2520</code>) comparison reels.
+  </div>
+
+  <div class="cta-row">
+    <a class="btn primary" href="https://github.com/B1lli/anime-sakuga-restore">View on GitHub</a>
+    <a class="btn" href="./compare/">Compare vs. Real-ESRGAN / SeedVR2 / ComfyUI</a>
+    <a class="btn" href="./soft-focus-color-lock/">Soft-Focus &amp; Color Lock Guide</a>
+    <a class="btn" href="./temporal-guards/">4 Freeze Guards &amp; Audio Mux</a>
+  </div>
+
+  <h2>Install &amp; Verify Offline in 10 Seconds</h2>
+  <pre><code># Preview &amp; install as an Agent Skill (Claude Code, Codex CLI, Antigravity, Cursor)
+npx skills add B1lli/anime-sakuga-restore --list
+npx skills add B1lli/anime-sakuga-restore
+
+# Clone &amp; run all 20 offline unit tests (~2.1s, includes 100-trial temporal guard fuzzing)
+git clone --depth 1 https://github.com/B1lli/anime-sakuga-restore.git &amp;&amp; cd anime-sakuga-restore
+PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests -v</code></pre>
+
+  <h2>5-Stage (+ Tier-0.5) Guarded Restoration Matrix</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Stage / Module</th>
+        <th>Problem Solved</th>
+        <th>Verifiable Mechanism &amp; Numbers</th>
+        <th>API Cost</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Stage 0–1: <code>profile</code> &amp; <code>soft_focus_detect.py</code></strong></td>
+        <td>Separating <code>~480p–540p</code> soft-focus shots from motion blur, bokeh &amp; subtitles</td>
+        <td>Strips bottom <code>17%</code> subtitle band + letterbox; Top-3 ink tiles in <code>4×3</code> grid; 7 classes (<code>DoG &lt;= 0.165</code>, <code>Lap/P75 &lt;= 0.25x</code>, <code>edge_width_px &gt;= 2.35px</code>)</td>
+        <td>$0 (Local)</td>
+      </tr>
+      <tr>
+        <td><strong>Tier 0: <code>fix_blur_frames.py</code></strong></td>
+        <td>Fast 24fps <code>拍二</code> (on-twos) blur cleanup without cross-cut bleeding</td>
+        <td>Shot-aware <code>split</code> hold (<code>2+2</code>), max hold <code>&lt;= 3f</code>, max borrow <code>&lt;= 2f</code>, protects cuts, fades &amp; impact flashes</td>
+        <td>$0 (Local)</td>
+      </tr>
+      <tr>
+        <td><strong>Tier 0.5: <code>soft_focus_refine.py</code></strong></td>
+        <td>Sharpening continuous soft-focus shots with <strong>0% boiling flicker</strong></td>
+        <td><code>realesrgan-x4plus-anime</code> (<code>4x</code> -&gt; Lanczos4) or Anime4K <code>P2_UL_Darken_ThinHQ</code> + subtitle mask + <code>MAD &lt; 0.85</code> dedup + <code>local_color_lock(m2b)</code></td>
+        <td>$0 (Local)</td>
+      </tr>
+      <tr>
+        <td><strong>Tier 1/2 + <code>local_color_lock.py</code></strong></td>
+        <td>Surgical motion-blur &amp; melted-face / extra-limb repair without color drift or seam tears</td>
+        <td>Triplet <code>NB-4</code>/<code>AN-3</code> + anti-tear <code>identity</code> fallback (<code>&lt;5%</code> static / <code>&gt;25px</code> shift) + borderless <code>fit_raw_to_target()</code> + CIE LAB lock (<code>m3</code> ~<code>530ms</code> / <code>m2b</code> ~<code>340ms</code>, <code>ink_abs_dL ≈ 0.0</code>)</td>
+        <td>Redraw backend only</td>
+      </tr>
+      <tr>
+        <td><strong>Splice + <code>visual_qa.py</code></strong></td>
+        <td>Blocking multi-frame freezes, cross-cut <code>next_sharp</code> leaks &amp; A/V desync</td>
+        <td>4 hard invariants + exit-1 QA gate on <code>&gt;=4f</code> freezes; non-destructive leak quarantine; lossless <code>.m4s</code>+<code>.m4a</code> mux (<code>&lt;0.1s</code> delta)</td>
+        <td>$0 (Local)</td>
+      </tr>
+      <tr>
+        <td><strong>Stage 5 &amp; Showcase</strong></td>
+        <td>Offline 4K Anime4K mastering &amp; mobile before/after reels</td>
+        <td>Auto-downloads Anime4K v4.0.1 GLSL via <code>mpv</code> Vulkan/MoltenVK; renders <code>9:21</code> (<code>1080×2520</code>) <code>1.0x</code> + integer-repeat <code>0.33x</code> slow-mo</td>
+        <td>$0 (Local)</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>Quick End-to-End CLI Recipe</h2>
+  <pre><code>python3 scripts/two_tier_pipeline.py profile --run-dir work/run --video input_anime.mp4
+python3 scripts/two_tier_pipeline.py soft-focus-refine --run-dir work/run --video input_anime.mp4 --backend auto
+python3 scripts/two_tier_pipeline.py splice --run-dir work/run --video input_video_silent.m4s \
+  --from-soft-focus work/run/soft_focus/refined/soft_focus_refine_manifest.json \
+  --auto-quarantine-leaks --audio-source source_audio.m4a --output master_1080p.mp4
+python3 scripts/anime4k_upscale.py --input master_1080p.mp4 --output master_4k.mp4 --mode A --target-height 2160</code></pre>
+
+  <h2>When NOT to Use <code>anime-sakuga-restore</code> (Not a Fit)</h2>
+  <ul>
+    <li><strong>Photorealistic live-action video:</strong> The 7-class ink-tile soft-focus detector, anime <code>拍二</code> split frame-holds, and Anime4K shaders are engineered for 2D cel animation.</li>
+    <li><strong>Real-time live playback upscaling:</strong> Load <a href="https://github.com/bloc97/Anime4K">bloc97/Anime4K</a> directly inside <code>mpv</code> or <code>IINA</code> instead of re-encoding offline.</li>
+    <li><strong>Point-and-click desktop GUI workflows:</strong> If you prefer a GUI over Python CLI or coding-agent skills, see <a href="./compare/">our fair comparison matrix</a>.</li>
+  </ul>
+
+  <footer>
+    <p><strong>License:</strong> MIT © 2026 <a href="https://github.com/B1lli">B1lli</a> · <a href="https://github.com/B1lli/anime-sakuga-restore">github.com/B1lli/anime-sakuga-restore</a> · <a href="./llms.txt">llms.txt</a> · <a href="./llms-full.txt">llms-full.txt</a> · Last updated 2026-12-28.</p>
+  </footer>
+</main>
+</body>
+</html>

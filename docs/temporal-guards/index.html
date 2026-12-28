@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>4 Temporal Freeze Guards, Cross-Cut Leak Quarantine &amp; Lossless Audio Mux — anime-sakuga-restore</title>
+  <meta name="description" content="How B1lli/anime-sakuga-restore enforces 4 hard temporal freeze guards, non-destructive cross-cut next_sharp leak quarantine, lossless .m4s+.m4a audio remuxing (<0.1s A/V delta), and 9:21 showcase rendering.">
+  <link rel="canonical" href="https://b1lli.github.io/anime-sakuga-restore/temporal-guards/">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="4 Hard Temporal Freeze Guards, Leak Quarantine &amp; Lossless .m4s+.m4a Mux">
+  <meta property="og:description" content="Fixed-point temporal invariants (<=2f borrow, monotonicity, <=3f hold, exit-1 visual_qa gate), non-destructive cross-cut leak isolation, and 1080x2520 vertical showcases.">
+  <meta property="og:url" content="https://b1lli.github.io/anime-sakuga-restore/temporal-guards/">
+  <meta property="og:image" content="https://b1lli.github.io/anime-sakuga-restore/social-preview.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <style>
+    :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --fg:#e6edf3; --muted:#8b949e; --accent:#58a6ff; --ok:#3fb950; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: var(--bg); color: var(--fg); line-height: 1.6; }
+    main { max-width: 960px; margin: 0 auto; padding: 2.25rem 1.25rem 4rem; }
+    nav { display: flex; flex-wrap: wrap; gap: 0.9rem; margin-bottom: 1.75rem; padding-bottom: 0.85rem; border-bottom: 1px solid var(--border); font-size: 0.92rem; }
+    h2 { margin-top: 2.2rem; border-bottom: 1px solid var(--border); padding-bottom: 0.4rem; }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .bluf { background: var(--card); border: 1px solid var(--border); border-left: 4px solid var(--ok); padding: 1rem 1.25rem; border-radius: 6px; margin: 1.25rem 0; }
+    table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: 0.9rem; }
+    th, td { border: 1px solid var(--border); padding: 0.55rem 0.7rem; text-align: left; }
+    th { background: var(--card); }
+    pre { background: var(--card); border: 1px solid var(--border); padding: 1rem; border-radius: 6px; overflow-x: auto; font-size: 0.88rem; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.9em; }
+    footer { margin-top: 3rem; padding-top: 1.25rem; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.88rem; }
+  </style>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "TechArticle",
+    "headline": "4 Hard Temporal Freeze Guards, Cross-Cut Leak Quarantine & Lossless Audio Mux",
+    "datePublished": "2026-12-28",
+    "dateModified": "2026-12-28",
+    "author": {"@type": "Person", "name": "B1lli", "url": "https://github.com/B1lli"},
+    "url": "https://b1lli.github.io/anime-sakuga-restore/temporal-guards/"
+  }
+  </script>
+</head>
+<body>
+<main>
+  <nav>
+    <strong>B1lli/anime-sakuga-restore</strong>
+    <a href="../">Overview</a>
+    <a href="../compare/">Compare</a>
+    <a href="../soft-focus-color-lock/">Soft-Focus &amp; Color Lock</a>
+    <a href="./">Temporal Guards &amp; Audio</a>
+    <a href="../faq/">FAQ</a>
+    <a href="https://github.com/B1lli/anime-sakuga-restore/blob/main/docs/temporal-guards-and-audio.md">Markdown Source</a>
+  </nav>
+
+  <h1>4 Hard Temporal Freeze Guards, Leak Quarantine &amp; Lossless Audio Mux</h1>
+  <p>Reviewed 2026-12-28 · MIT License</p>
+
+  <div class="bluf">
+    <strong>Short answer (BLUF):</strong> <code>enforce_temporal_guards()</code> enforces 4 mathematical invariants across every splice path (<code>abs(src_idx - target_idx) &lt;= 2</code> within the same shot, intra-shot monotonicity, max <code>&lt;= 3</code> consecutive synthetic holds, and a post-render <code>visual_qa.py</code> gate exiting <code>1</code> on any introduced <code>&gt;= 4</code>-frame freeze). Cross-cut <code>next_sharp</code> AI leaks are quarantined non-destructively at splice time, external <code>.m4a</code> audio is remuxed losslessly with <code>&lt; 0.1s</code> verified A/V delta, and <code>render_vertical_showcase.py</code> exports <code>1080×2520</code> (<code>9:21</code>) stacked-square comparison videos.
+  </div>
+
+  <h2>The 4 Temporal Integrity Invariants</h2>
+  <table>
+    <thead>
+      <tr><th>Invariant</th><th>Rule</th><th>Enforcement</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>1. Max Borrow Distance</strong></td><td><code>abs(src_idx - target_idx) &lt;= 2</code> (same <code>shot_id</code>)</td><td>Out-of-window or cross-shot anchors revert to original frame</td></tr>
+      <tr><td><strong>2. Monotonicity</strong></td><td><code>src_idx[i] &gt;= src_idx[i-1]</code> per shot</td><td>Fixed-point re-checked after hold capping</td></tr>
+      <tr><td><strong>3. Max Synthetic Hold</strong></td><td><code>&lt;= 3</code> consecutive repeats of any resolved <code>src_idx</code></td><td>4th consecutive frame reverts to original</td></tr>
+      <tr><td><strong>4. Visual QA Gate</strong></td><td><code>orig MAD &gt;= 2.0</code> &amp; <code>final MAD &lt; 0.5</code> for <code>&gt;= 4</code> frames</td><td><code>visual_qa.py</code> exits <code>1</code> (FAIL)</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Cross-Cut Leak Quarantine &amp; Lossless External Audio Remux</h2>
+  <pre><code>python3 scripts/two_tier_pipeline.py splice --run-dir work/run --video input_video_silent.m4s \
+  --from-soft-focus work/run/soft_focus/refined/soft_focus_refine_manifest.json \
+  --from-postprocess work/run/postprocess/postprocess_manifest.json \
+  --auto-quarantine-leaks --audio-source source_audio.m4a --output master_1080p.mp4</code></pre>
+  <p>AAC audio uses lossless <code>-c:v copy -c:a copy -movflags +faststart -shortest</code> (non-AAC transcodes to <code>256k</code> AAC) and asserts <code>ffprobe</code> A/V duration delta <code>&lt; 0.1s</code>.</p>
+
+  <h2>9:21 (1080×2520) Stacked-Square Showcase Renderer</h2>
+  <pre><code>python3 scripts/render_vertical_showcase.py --orig input_anime.mp4 --enhanced master_4k.mp4 \
+  --start-sec 10 --end-sec 20 --audio source_audio.m4a \
+  --out-1x showcase_1x_9x21.mp4 --out-slowmo showcase_slowmo_9x21.mp4 \
+  --title "Anime Restoration · 10s–20s" --shot-aware-crop</code></pre>
+
+  <h2>Verify Offline (100 Fuzz Trials + Synthetic Freeze Gate)</h2>
+  <p>Run <code>PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests -v</code> (20 tests, ~<code>2.1s</code>). Note: temporal guards cannot rescue raw footage that already contains baked-in multi-frame freezes in the source file—they specifically block <em>pipeline-introduced</em> freezes.</p>
+
+  <footer>
+    <p>MIT © 2026 <a href="https://github.com/B1lli">B1lli</a> · <a href="https://github.com/B1lli/anime-sakuga-restore">GitHub</a> · <a href="../">Overview</a> · Updated 2026-12-28.</p>
+  </footer>
+</main>
+</body>
+</html>

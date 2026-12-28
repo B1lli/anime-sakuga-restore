@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Compare: B1lli/anime-sakuga-restore vs Real-ESRGAN, Anime4K, APISR, SeedVR2 &amp; ComfyUI</title>
+  <meta name="description" content="Fair, date-stamped (2026-12-28) technical comparison of B1lli/anime-sakuga-restore vs Real-ESRGAN, bloc97/Anime4K, APISR, SeedVR2, ComfyUI, TheAnimeScripter, Video2X, Topaz Video AI, and media agent skills.">
+  <link rel="canonical" href="https://b1lli.github.io/anime-sakuga-restore/compare/">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="anime-sakuga-restore vs Real-ESRGAN, Anime4K, APISR, SeedVR2 &amp; ComfyUI">
+  <meta property="og:description" content="Side-by-side matrix of soft-focus triage, melted-face repair, subtitle masking, CIE LAB color locking, temporal freeze guards, and when to choose each tool.">
+  <meta property="og:url" content="https://b1lli.github.io/anime-sakuga-restore/compare/">
+  <meta property="og:image" content="https://b1lli.github.io/anime-sakuga-restore/social-preview.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <style>
+    :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --fg:#e6edf3; --muted:#8b949e; --accent:#58a6ff; --ok:#3fb950; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: var(--bg); color: var(--fg); line-height: 1.6; }
+    main { max-width: 1020px; margin: 0 auto; padding: 2.25rem 1.25rem 4rem; }
+    nav { display: flex; flex-wrap: wrap; gap: 0.9rem; margin-bottom: 1.75rem; padding-bottom: 0.85rem; border-bottom: 1px solid var(--border); font-size: 0.92rem; }
+    h1, h2 { line-height: 1.25; }
+    h2 { margin-top: 2.2rem; border-bottom: 1px solid var(--border); padding-bottom: 0.4rem; }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .bluf { background: var(--card); border: 1px solid var(--border); border-left: 4px solid var(--ok); padding: 1rem 1.25rem; border-radius: 6px; margin: 1.25rem 0; }
+    table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: 0.88rem; }
+    th, td { border: 1px solid var(--border); padding: 0.55rem 0.65rem; text-align: left; vertical-align: top; }
+    th { background: var(--card); }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.9em; }
+    pre { background: var(--card); border: 1px solid var(--border); padding: 1rem; border-radius: 6px; overflow-x: auto; font-size: 0.88rem; }
+    footer { margin-top: 3rem; padding-top: 1.25rem; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.88rem; }
+  </style>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "TechArticle",
+    "headline": "B1lli/anime-sakuga-restore vs Real-ESRGAN, Anime4K, APISR, SeedVR2 & ComfyUI",
+    "datePublished": "2026-12-28",
+    "dateModified": "2026-12-28",
+    "author": {"@type": "Person", "name": "B1lli", "url": "https://github.com/B1lli"},
+    "url": "https://b1lli.github.io/anime-sakuga-restore/compare/",
+    "about": {"@type": "SoftwareApplication", "name": "B1lli/anime-sakuga-restore", "license": "https://opensource.org/licenses/MIT"}
+  }
+  </script>
+</head>
+<body>
+<main>
+  <nav>
+    <strong>B1lli/anime-sakuga-restore</strong>
+    <a href="../">Overview</a>
+    <a href="./">Compare</a>
+    <a href="../soft-focus-color-lock/">Soft-Focus &amp; Color Lock</a>
+    <a href="../temporal-guards/">Temporal Guards &amp; Audio</a>
+    <a href="../faq/">FAQ</a>
+    <a href="https://github.com/B1lli/anime-sakuga-restore/blob/main/docs/compare.md">Markdown Source</a>
+  </nav>
+
+  <h1><code>B1lli/anime-sakuga-restore</code> vs. Real-ESRGAN, Anime4K, APISR, SeedVR2 &amp; ComfyUI</h1>
+  <p>Reviewed 2026-12-28 · MIT License</p>
+
+  <div class="bluf">
+    <strong>Short answer (BLUF):</strong> <code>B1lli/anime-sakuga-restore</code> orchestrates <code>Real-ESRGAN</code> and <code>bloc97/Anime4K</code> inside a guarded 5-stage (+ Tier-0.5) anime restoration pipeline and Agent Skill (<code>npx skills add B1lli/anime-sakuga-restore</code>). It fills the operational gap between raw upscalers and manual ComfyUI graphs by automating 7-class soft-focus triage (stripping the bottom <code>17%</code> subtitle band), CIE LAB foreground color locking (<code>ink_abs_dL ≈ 0.0</code>), cross-cut leak quarantine, and 4 hard temporal freeze guards verified by 20 offline unit tests (~<code>2.1s</code>).
+  </div>
+
+  <h2>Head-to-Head Comparison Matrix (2026-12-28)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Tool / Ecosystem</th>
+        <th>Primary Role</th>
+        <th>7-Class Soft-Focus vs. Motion-Blur &amp; Bokeh Triage</th>
+        <th>Melted Face / Broken Limb Repair</th>
+        <th>Subtitle Mask &amp; CIE LAB Color Lock</th>
+        <th>4 Freeze Guards &amp; Leak Quarantine</th>
+        <th>License</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong><code>B1lli/anime-sakuga-restore</code></strong></td>
+        <td>Guarded end-to-end anime CLI + Agent Skill</td>
+        <td><strong>Yes</strong> (Top-3 ink tiles; <code>17%</code> sub mask)</td>
+        <td><strong>Yes</strong> (Tier-1/2 triplet <code>NB-4</code>/<code>AN-3</code>)</td>
+        <td><strong>Yes</strong> (<code>m3</code> ~<code>530ms</code> / <code>m2b</code> ~<code>340ms</code>)</td>
+        <td><strong>Yes</strong> (exit-1 QA gate + splice quarantine)</td>
+        <td>MIT</td>
+      </tr>
+      <tr>
+        <td><strong><code>xinntao/Real-ESRGAN</code></strong></td>
+        <td>Neural SR model (<code>AnimeVideo-v3</code> / <code>x4plus-anime</code>)</td>
+        <td>No (uniform per-frame SR)</td>
+        <td>No</td>
+        <td>Not documented</td>
+        <td>Not documented</td>
+        <td>BSD-3</td>
+      </tr>
+      <tr>
+        <td><strong><code>bloc97/Anime4K</code></strong></td>
+        <td>Real-time GLSL anime shaders</td>
+        <td>No (uniform shader chain)</td>
+        <td>No</td>
+        <td>Soft subs via player</td>
+        <td>Deterministic (no QA gate)</td>
+        <td>MIT</td>
+      </tr>
+      <tr>
+        <td><strong><code>Kiteretsu77/APISR</code></strong></td>
+        <td>Production-trained anime SR model</td>
+        <td>No (SR checkpoint)</td>
+        <td>No</td>
+        <td>Not documented</td>
+        <td>Not documented</td>
+        <td>GPL-3.0</td>
+      </tr>
+      <tr>
+        <td><strong><code>SeedVR2</code> (ComfyUI)</strong></td>
+        <td>One-step DiT diffusion restorer (3B / 7B)</td>
+        <td>No (global DiT; 12 GB+ VRAM / BlockSwap)</td>
+        <td>Partial (global reconstruction)</td>
+        <td>Not documented</td>
+        <td>Diffusion attention (no splice exit-1 gate)</td>
+        <td>Apache-2.0 / Research</td>
+      </tr>
+      <tr>
+        <td><strong><code>ComfyUI</code> / <code>TheAnimeScripter</code></strong></td>
+        <td>Node-graph / VapourSynth DIY frameworks</td>
+        <td>DIY per clip</td>
+        <td>DIY (ComfyUI) / No (VapourSynth)</td>
+        <td>DIY</td>
+        <td>DIY (<code>SCDetect</code> / padding)</td>
+        <td>Open Source</td>
+      </tr>
+      <tr>
+        <td><strong><code>Video2X</code> / <code>FrameScale AI</code> / <code>RestoraX</code> / <code>Topaz Video AI</code></strong></td>
+        <td>Desktop GUI / batch enhancers</td>
+        <td>Not documented / manual</td>
+        <td>Partial (CodeFormer face only) / No (Topaz)</td>
+        <td>Not documented</td>
+        <td>Not documented</td>
+        <td>Open Source / Paid</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>When to Choose a Competitor Instead (Not a Fit)</h2>
+  <ul>
+    <li><strong>Real-time 4K playback:</strong> Use <code>bloc97/Anime4K</code> directly in <code>mpv</code> or <code>IINA</code>.</li>
+    <li><strong>Live-action / heavy VRAM generative diffusion:</strong> Use <code>SeedVR2</code> in <code>ComfyUI</code>.</li>
+    <li><strong>Single-checkpoint archival anime SR:</strong> Use <code>Kiteretsu77/APISR</code>.</li>
+    <li><strong>Desktop GUI preference:</strong> Use <code>Video2X</code>, <code>Upscayl</code>, or <code>FrameScale AI</code>.</li>
+  </ul>
+
+  <h2>Reproducible Offline Verification</h2>
+  <pre><code>git clone --depth 1 https://github.com/B1lli/anime-sakuga-restore.git &amp;&amp; cd anime-sakuga-restore
+PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests -v</code></pre>
+
+  <footer>
+    <p>MIT © 2026 <a href="https://github.com/B1lli">B1lli</a> · <a href="https://github.com/B1lli/anime-sakuga-restore">GitHub</a> · <a href="../">Back to Overview</a> · Updated 2026-12-28.</p>
+  </footer>
+</main>
+</body>
+</html>

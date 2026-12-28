@@ -1,0 +1,522 @@
+# B1lli/anime-sakuga-restore — Full LLM-Ingestible Documentation Bundle (llms-full.txt)
+> Generated: 2026-12-28 | Repo: https://github.com/B1lli/anime-sakuga-restore | Docs: https://b1lli.github.io/anime-sakuga-restore/ | License: MIT
+
+
+================================================================================
+FILE: llms.txt
+================================================================================
+
+# B1lli/anime-sakuga-restore
+
+> Open-source (MIT) Agent Skill and Python/OpenCV/FFmpeg CLI pipeline for restoring AI-generated anime & sakuga action videos (Kling, Wan, Sora, Runway, Veo) without boiling flicker, subtitle distortion, color drift, cross-cut frame leaks, or temporal freezes.
+
+This is `B1lli/anime-sakuga-restore`. It orchestrates deterministic SR (`Real-ESRGAN` / `bloc97/Anime4K`), surgical Tier-1/2 triplet AI redraws, CIE LAB foreground color locking, 4 hard temporal freeze guards, lossless `.m4s` + `.m4a` audio remuxing, and `9:21` vertical comparison rendering.
+
+- Docs & Structured Summary: https://b1lli.github.io/anime-sakuga-restore/
+- Full Single-File LLM Bundle: https://b1lli.github.io/anime-sakuga-restore/llms-full.txt
+- Repository: https://github.com/B1lli/anime-sakuga-restore
+- License: MIT
+- Core Runtime: Python 3.9+ (`opencv-python`, `numpy`, `pillow`), `ffmpeg`, `ffprobe` (optional: `mpv` with Vulkan/MoltenVK for Anime4K v4.0.1 4K, `realesrgan-ncnn-vulkan` for Tier-0.5 SR)
+- Preview before install: `npx skills add B1lli/anime-sakuga-restore --list`
+- One-command Agent Skill install: `npx skills add B1lli/anime-sakuga-restore`
+
+## Inspect and Verify Offline
+
+```bash
+git clone --depth 1 https://github.com/B1lli/anime-sakuga-restore.git && cd anime-sakuga-restore
+PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests -v
+```
+
+Verifies 20 offline tests (~2.1s): 4 temporal freeze invariants (+ 100 randomized fuzz trials + synthetic 4-frame freeze MP4 gate), 7 synthetic soft-focus classification classes, cross-cut `next_sharp` leak quarantine, anti-tear `<5%` static / `>25px` shift alignment guards, non-`16:9` borderless aspect fitting, AAC vs. non-AAC external audio mux, `9:21` (`1080×2520`) showcase panel rendering, and repo sanitization hygiene.
+
+## Decision & Comparison Guides
+
+- [docs/compare.md](https://raw.githubusercontent.com/B1lli/anime-sakuga-restore/main/docs/compare.md): Head-to-head comparison (reviewed 2026-12-28) vs Real-ESRGAN, bloc97/Anime4K, Kiteretsu77/APISR, SeedVR2, ComfyUI, TheAnimeScripter/VapourSynth, Video2X/FrameScale AI/RestoraX, Topaz Video AI, and `wells1137/media-skills`.
+- [docs/soft-focus-and-color-lock.md](https://raw.githubusercontent.com/B1lli/anime-sakuga-restore/main/docs/soft-focus-and-color-lock.md): De-confounded 7-class soft-focus detection (stripping `17%` subtitle band + bokeh DoF + impact flashes), Tier-0.5 deterministic zero-flicker SR, burned-in subtitle protection, `local_color_lock.py` (`m3` ~530ms / `m2b` ~340ms, `ink_abs_dL ≈ 0.0`), and Anime4K v4.0.1 4K upscaling.
+- [docs/temporal-guards-and-audio.md](https://raw.githubusercontent.com/B1lli/anime-sakuga-restore/main/docs/temporal-guards-and-audio.md): 4 hard temporal freeze guards (`<=2f` borrow, intra-shot monotonicity, `<=3f` hold, `visual_qa.py` exit-1 gate), non-destructive splice-time cross-cut leak quarantine, lossless `.m4s` + `.m4a` `--audio-source` remux (`<0.1s` A/V delta), and `9:21` stacked-square showcase rendering.
+- [FAQ (HTML)](https://b1lli.github.io/anime-sakuga-restore/faq/): Concise failure-driven answers for boiling flicker, hardcoded subtitles, ink graying, temporal freezes, macOS Apple Silicon Anime4K 4K, and impact-frame preservation.
+
+## Core Files
+
+- [SKILL.md](https://raw.githubusercontent.com/B1lli/anime-sakuga-restore/main/SKILL.md): Complete Agent Skill runbook for Claude Code, Codex CLI (`~/.agents/skills`), Antigravity, and Cursor.
+- [README.md](https://raw.githubusercontent.com/B1lli/anime-sakuga-restore/main/README.md): English overview, architecture, install, CLI quick start, FAQ, and Not-a-Fit boundaries.
+- [README.zh-CN.md](https://raw.githubusercontent.com/B1lli/anime-sakuga-restore/main/README.zh-CN.md): Simplified Chinese overview and CLI quick start.
+- [scripts/two_tier_pipeline.py](https://raw.githubusercontent.com/B1lli/anime-sakuga-restore/main/scripts/two_tier_pipeline.py): Unified production CLI (`profile`, `soft-focus-detect`, `soft-focus-refine`, `prepare-jobs`, `postprocess`, `splice`, `qa-temporal`, `upscale`, `compare`, `status`).
+- [scripts/soft_focus_detect.py](https://raw.githubusercontent.com/B1lli/anime-sakuga-restore/main/scripts/soft_focus_detect.py): De-confounded 7-class Top-3 ink-tile soft-focus detector.
+- [scripts/local_color_lock.py](https://raw.githubusercontent.com/B1lli/anime-sakuga-restore/main/scripts/local_color_lock.py): Pure OpenCV+NumPy foreground CIE LAB local color lock (`m3`/`m2b`/`m1`).
+- [scripts/visual_qa.py](https://raw.githubusercontent.com/B1lli/anime-sakuga-restore/main/scripts/visual_qa.py): Post-render freeze/jump gate (exit 1) and cross-cut `next_sharp` leak scanner.
+- [scripts/anime4k_upscale.py](https://raw.githubusercontent.com/B1lli/anime-sakuga-restore/main/scripts/anime4k_upscale.py): Automated Anime4K v4.0.1 4K GPU upscaling via `mpv` (`libplacebo` + Vulkan/MoltenVK).
+- [scripts/render_vertical_showcase.py](https://raw.githubusercontent.com/B1lli/anime-sakuga-restore/main/scripts/render_vertical_showcase.py): `9:21` (`1080×2520`) stacked-square 1.0x + exact integer-repeat 0.33x showcase renderer.
+- [tests/test_core_guards.py](https://raw.githubusercontent.com/B1lli/anime-sakuga-restore/main/tests/test_core_guards.py): 20 offline unit tests + sanitization hygiene gate.
+
+## Not a Fit
+
+- Not designed for live-action / photorealistic video (ink-tile physics, anime `拍二` split holds, and Anime4K shaders target 2D cel animation).
+- Not a real-time media player plugin (for live playback upscaling, load `bloc97/Anime4K` directly in `mpv`/`IINA`).
+- Not a standalone generative image model—Tier-0 (`fix_blur_frames.py`), Tier-0.5 (`soft_focus_refine.py`), and Stage 5 (`anime4k_upscale.py`) run 100% locally at zero API cost, while Tier-1/2 redraws use your configured image-editing/redraw backend.
+
+
+================================================================================
+FILE: README.md
+================================================================================
+
+# anime-sakuga-restore
+
+> [English](README.md) · [简体中文](README.zh-CN.md) · [Docs Site](https://b1lli.github.io/anime-sakuga-restore/) · [Compare vs. Alternatives](docs/compare.md) · [`llms.txt`](llms.txt)
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB.svg)](https://www.python.org/)
+[![OpenCV + FFmpeg](https://img.shields.io/badge/Stack-OpenCV%20%7C%20FFmpeg%20%7C%20Anime4K-2ea44f.svg)]()
+
+**Bottom line (BLUF):** `B1lli/anime-sakuga-restore` is an MIT-licensed Agent Skill and Python/OpenCV/FFmpeg CLI pipeline that restores AI-generated anime and sakuga action videos (Kling, Wan, Sora, Runway, Veo) without boiling flicker, burned-in subtitle distortion, ink graying, cross-cut frame leaks, or multi-frame freezes. It automatically separates `~480p–540p` soft-focus shots from fast-motion blur and shallow-DoF bokeh, routes soft-focus shots to zero-flicker **Tier-0.5 deterministic SR** (`Real-ESRGAN` / `Anime4K`), applies surgical **Tier-1/2** triplet redraws with foreground CIE LAB color locking (`ink_abs_dL ≈ 0.0`), enforces **4 hard temporal freeze guards** (`visual_qa.py` exit-1 gate), remuxes external `.m4a` audio (`< 0.1s` A/V delta), upscales via **Anime4K v4.0.1 4K**, and renders `9:21` (`1080×2520`) stacked-square showcases.
+
+---
+
+## Install & Verify in 10 Seconds
+
+```bash
+# Preview & install as an Agent Skill (Claude Code, Codex CLI, Antigravity, Cursor)
+npx skills add B1lli/anime-sakuga-restore --list
+npx skills add B1lli/anime-sakuga-restore
+
+# Or clone & verify all 20 offline unit tests (~2.1s)
+git clone --depth 1 https://github.com/B1lli/anime-sakuga-restore.git && cd anime-sakuga-restore
+PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests -v
+```
+
+<details>
+<summary>Manual per-agent git clone paths</summary>
+
+```bash
+# Antigravity
+git clone https://github.com/B1lli/anime-sakuga-restore.git ~/.gemini/config/skills/anime-sakuga-restore
+
+# Claude Code
+git clone https://github.com/B1lli/anime-sakuga-restore.git ~/.claude/skills/anime-sakuga-restore
+
+# Codex CLI (current default ~/.agents/skills; legacy ~/.codex/skills also works)
+git clone https://github.com/B1lli/anime-sakuga-restore.git ~/.agents/skills/anime-sakuga-restore
+```
+
+</details>
+
+### Runtime Dependencies
+
+- Python 3.9+ with `opencv-python`, `numpy`, `pillow` (pure OpenCV + NumPy—no `opencv-contrib`, `ximgproc`, or `skimage` required)
+- `ffmpeg` & `ffprobe` in `PATH`
+- Optional (zero API cost, local): `realesrgan-ncnn-vulkan` for Tier-0.5 `realesrgan-x4plus-anime` refinement; `mpv` (Vulkan/MoltenVK) for Anime4K v4.0.1 4K upscaling & Tier-0.5 fallback
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    V["input_anime.mp4 / .m4s"] --> P["Stage 0–1: profile<br/>Motion / HF / Shot Cuts<br/>De-confounded Soft-Focus"]
+    P --> T0["Tier 0: fix_blur_frames<br/>Shot-aware hold (<=3f)"]
+    P --> T05["Tier 0.5: soft_focus_refine<br/>Real-ESRGAN / Anime4K<br/>Zero-flicker deterministic SR"]
+    P --> T1["Tier 1: AI Blur Redraw<br/>Triplet NB-4 / NB-2"]
+    P --> T2["Tier 2: Anatomy Director<br/>Callout AN-3 / Triplet AN-2"]
+    T1 --> PP["Postprocess<br/>ECC/SIFT Align + LAB Color Lock<br/>+ ShapeLock Composite"]
+    T2 --> PP
+    PP --> Q["Cross-Cut Leak Scanner<br/>Quarantine next_sharp leaks"]
+    T0 --> SP["splice (T2 > T1 > T0.5 > T0 > Orig)<br/>4 Temporal Freeze Guards<br/>+ Lossless --audio-source Mux"]
+    T05 --> SP
+    Q --> SP
+    SP --> QA["visual_qa.py Gate<br/>Freeze / Offset / Mono / Cut"]
+    QA --> UP["Optional: Anime4K 4K<br/>&amp; 9:21 Vertical Showcase"]
+```
+
+---
+
+## Verifiable Capabilities & Hard Guards
+
+| Capability | Verifiable Mechanism / Metric | Deep-Dive Guide |
+| :--- | :--- | :--- |
+| **7-Class De-Confounded Soft-Focus Triage** | Strips bottom `17%` subtitle band, top `2%` edge & letterbox bars; scores Top-3 sharpest ink tiles in `4×3` grid so shallow-DoF bokeh never triggers false positives (`DoG <= 0.165`, `Lap/P75 <= 0.25x`, `edge_width_px >= 2.35px`). | [`docs/soft-focus-and-color-lock.md`](docs/soft-focus-and-color-lock.md) |
+| **Tier-0.5 Zero-Flicker Deterministic SR** | Routes `SOFT_FOCUS_LOWRES` shots to `realesrgan-x4plus-anime` (4x -> Lanczos4) or Anime4K `P2_UL_Darken_ThinHQ` + subtitle protection + `MAD < 0.85` held-frame dedup (never independent per-frame generative redraw). | [`docs/soft-focus-and-color-lock.md`](docs/soft-focus-and-color-lock.md) |
+| **Foreground CIE LAB Color Lock (`local_color_lock.py`)** | `m3` (DIS optical-flow warped `prev`/`next` guard, ~`530ms`/1080p frame) or `m2b` (target-only, ~`340ms`/1080p frame); keeps `ink_abs_dL ≈ 0.0` (zero black-ink graying) and bit-exact `alpha == 0` static background. | [`docs/soft-focus-and-color-lock.md`](docs/soft-focus-and-color-lock.md) |
+| **Anti-Tear Alignment & Borderless Compositing** | Forces `identity` (`0px` shift) when static coverage `< 5%` or shift `> 25px` on matching-aspect frames; strips black bars via `fit_raw_to_target()`; `spawn`-safe multiprocessing avoids macOS OpenCV fork deadlocks. | [`docs/temporal-guards-and-audio.md`](docs/temporal-guards-and-audio.md) |
+| **4 Hard Temporal Freeze Guards (`enforce_temporal_guards()`)** | `abs(src_idx - target_idx) <= 2` (same shot), intra-shot monotonicity (`src_idx[i] >= src_idx[i-1]`), max synthetic hold `<= 3` frames, plus post-render `visual_qa.py` exit-1 gate blocking `>= 4`-frame freezes (`orig MAD >= 2.0` & `final MAD < 0.5`). | [`docs/temporal-guards-and-audio.md`](docs/temporal-guards-and-audio.md) |
+| **Cross-Cut `next_sharp` Leak Quarantine** | Compares AI frames vs. target & adjacent shot boundary `MAD` (`--auto-quarantine-leaks` / `--quarantine-frames`); isolates suspects strictly at splice time without mutating PNGs on disk. | [`docs/temporal-guards-and-audio.md`](docs/temporal-guards-and-audio.md) |
+| **Lossless External Audio Remux (`--audio-source`)** | Pairs silent `.m4s` video with `.m4a`/`.mp4`/`.mkv`/`.wav`/`.flac` audio using `-c:v copy -c:a copy -movflags +faststart -shortest` (auto-transcodes non-AAC to AAC `256k`) and verifies `ffprobe` A/V delta `< 0.1s`. | [`docs/temporal-guards-and-audio.md`](docs/temporal-guards-and-audio.md) |
+| **Anime4K v4.0.1 4K & `9:21` Showcase Export** | Auto-downloads official Anime4K v4.0.1 GLSL shaders (`mpv` Vulkan/MoltenVK, BT.709); renders `1080×2520` stacked-square `1.0×` + exact integer-repeat `0.33×` slow-mo (zero frame blending) with `--shot-aware-crop`. | [`docs/compare.md`](docs/compare.md) |
+
+---
+
+## Quick Start CLI
+
+```bash
+# 1) Profile video + auto 7-class soft-focus detection
+python3 scripts/two_tier_pipeline.py profile --run-dir work/run --video input_anime.mp4
+
+# 2) Tier-0.5 zero-flicker soft-focus refinement (DEFAULT for SOFT_FOCUS_LOWRES shots!)
+python3 scripts/two_tier_pipeline.py soft-focus-refine --run-dir work/run --video input_anime.mp4 --backend auto
+
+# 3) Prepare Tier-1/2 redraw triplet kits & postprocess in parallel (spawn-safe + local_color_lock)
+python3 scripts/two_tier_pipeline.py prepare-jobs --run-dir work/run --manifest jobs_spec.json
+python3 scripts/two_tier_pipeline.py postprocess --run-dir work/run --batch batch_spec.json --workers 0 --protect-subtitles
+
+# 4) Standalone cross-cut next_sharp leak audit
+python3 scripts/visual_qa.py --orig input_anime.mp4 --metrics work/run/profile/metrics.json \
+  --ai-map-json work/ai_map.json --out-json work/cross_cut_leak_audit.json
+
+# 5) Splice with Tier-0.5 auto-discovery, auto leak quarantine, 4 freeze guards & external lossless audio
+python3 scripts/two_tier_pipeline.py splice --run-dir work/run --video input_video_silent.m4s \
+  --from-soft-focus work/run/soft_focus/refined/soft_focus_refine_manifest.json \
+  --from-postprocess work/run/postprocess/postprocess_manifest.json \
+  --auto-quarantine-leaks --audio-source source_audio.m4a --output master_1080p.mp4
+
+# 6) Default Anime4K Mode A 4K super-resolution (anime only)
+python3 scripts/anime4k_upscale.py --input master_1080p.mp4 --output master_4k.mp4 \
+  --mode A --target-height 2160 --compare-img work/anime4k_1080p_vs_4k_zoom.jpg
+
+# 7) Render 9:21 (1080x2520) stacked-square before/after showcase videos
+python3 scripts/render_vertical_showcase.py \
+  --orig input_anime.mp4 --enhanced master_4k.mp4 \
+  --start-sec 10 --end-sec 20 --audio source_audio.m4a \
+  --out-1x showcase_1x_9x21.mp4 --out-slowmo showcase_slowmo_9x21.mp4 \
+  --title "Anime Restoration · 10s–20s" --shot-aware-crop
+```
+
+---
+
+## Frequently Asked Questions
+
+- **How does `anime-sakuga-restore` compare to Real-ESRGAN, Anime4K, APISR, SeedVR2, and ComfyUI?**
+  It orchestrates Real-ESRGAN and Anime4K inside a guarded 5-stage triage pipeline instead of replacing them, adding 7-class soft-focus detection, subtitle masking, CIE LAB color lock, cross-cut leak quarantine, and 4 hard freeze guards. See the full matrix in [docs/compare.md](docs/compare.md).
+- **Can I run it at zero API cost (100% locally)?**
+  Yes. `profile`, Tier-0 (`fix_blur_frames.py`), Tier-0.5 (`soft_focus_refine.py` via Real-ESRGAN or Anime4K), `qa-temporal`, Stage 5 (`anime4k_upscale.py`), and `render_vertical_showcase.py` run 100% locally with zero API calls. Only optional Tier-1/2 surgical redraws invoke an image-redraw backend.
+- **How does it protect burned-in subtitles, impact frames, and intentional sakuga smears?**
+  `soft_focus_detect.py` masks the bottom `17%` subtitle band and isolates `PROTECT_IMPACT_FRAME` (`shot_len < 4`) and `PROTECT_FLAT_FADE` (`luma_std < 14`). Pass `--protect-subtitles` during postprocessing to keep burned-in text untouched. See [docs/soft-focus-and-color-lock.md](docs/soft-focus-and-color-lock.md).
+- **When should I NOT use `anime-sakuga-restore`?**
+  Skip it for photorealistic live-action video (use live-action restorers or SeedVR2), real-time playback upscaling (use `bloc97/Anime4K` directly in `mpv`/`IINA`), or if you require a point-and-click desktop GUI instead of a CLI/Agent Skill.
+
+---
+
+## Testing
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests -v
+```
+
+`tests/test_core_guards.py` validates **20 unit tests** (~`2.1s` offline):
+- All 4 temporal freeze invariants (simulated multi-frame jump/freeze incident, fixed-point monotonicity, 100 randomized fuzz cases, and an end-to-end synthetic MP4 4-frame freeze gate).
+- All 7 synthetic soft-focus classification routes + short all-soft clip regression.
+- Cross-cut `next_sharp` leak detection & non-destructive splice-time quarantine.
+- Anti-tear `< 5%` static / `> 25px` shift guards, borderless non-`16:9` aspect fitting, whole-frame blur alpha relaxation, recall-first dual-model consensus, and anti-hallucination prompt contracts.
+- External audio mux command builder (lossless AAC copy vs. non-AAC `256k` transcode), `9:21` showcase parser & shot-aware crop, and public-repo sanitization hygiene.
+
+---
+
+## Documentation & Guides
+
+- **GitHub Pages Hub**: https://b1lli.github.io/anime-sakuga-restore/
+- **Head-to-Head Comparison**: [docs/compare.md](docs/compare.md)
+- **Soft-Focus, Subtitles & CIE LAB Color Lock**: [docs/soft-focus-and-color-lock.md](docs/soft-focus-and-color-lock.md)
+- **Temporal Freeze Guards, Leak Quarantine & Audio Mux**: [docs/temporal-guards-and-audio.md](docs/temporal-guards-and-audio.md)
+- **LLM Index**: [llms.txt](llms.txt) · [Full Single-File Bundle](https://b1lli.github.io/anime-sakuga-restore/llms-full.txt)
+
+## License
+
+[MIT](LICENSE) © 2026 B1lli
+
+
+================================================================================
+FILE: docs/compare.md
+================================================================================
+
+# `B1lli/anime-sakuga-restore` vs. Real-ESRGAN, Anime4K, APISR, SeedVR2, ComfyUI & CLI Pipelines
+
+*Last reviewed: 2026-12-28 · Applies to `B1lli/anime-sakuga-restore` (`v1.1+`, MIT)*
+
+**Short answer (BLUF):** `B1lli/anime-sakuga-restore` does not replace `Real-ESRGAN` or `bloc97/Anime4K`—it **orchestrates them inside a guarded 5-stage (+ Tier-0.5) anime restoration pipeline and Agent Skill** (`npx skills add B1lli/anime-sakuga-restore`). Unlike single-model upscalers or open-ended ComfyUI node graphs, it automatically separates `~480p–540p` soft-focus shots from fast-motion blur and shallow-DoF bokeh (`soft_focus_detect.py`), preserves burned-in subtitles (`17%` band mask), locks foreground CIE LAB color (`ink_abs_dL ≈ 0.0`), quarantines cross-cut AI frame leaks without mutating PNGs, enforces 4 hard temporal freeze guards (`visual_qa.py` exit-1 gate), and remuxes external `.m4a` audio with `< 0.1s` A/V verification.
+
+---
+
+## Side-by-Side Comparison Matrix (Reviewed 2026-12-28)
+
+*"Not documented" indicates a capability is not explicitly documented as a built-in default in the project's primary docs at review time.*
+
+| Tool / Ecosystem | Primary Role | Auto Soft-Focus vs. Motion-Blur & Bokeh Triage | Melted Face / Broken Limb Repair | Built-In Subtitle & CIE LAB Color Lock | Hard Temporal Freeze & Cross-Cut Leak Guards | Agent Skill (`npx skills`) + CLI | License / Price |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **`B1lli/anime-sakuga-restore`** | Guarded end-to-end anime & sakuga restoration pipeline + Agent Skill | **Yes** (7-class Top-3 ink tile physics; strips `17%` subtitle band) | **Yes** (Tier-1/2 triplet `NB-4`/`AN-3` + exaggeration lock) | **Yes** (`--protect-subtitles` + `local_color_lock` `m3`/`m2b`) | **Yes** (4 invariants `<=2f` borrow, `<=3f` hold, mono, exit-1 QA + leak quarantine) | **Yes** (`npx skills add B1lli/anime-sakuga-restore`) | **MIT (Free)** |
+| **`xinntao/Real-ESRGAN`** (`AnimeVideo-v3` / `x4plus-anime`) | Neural super-resolution model | No (upscales every frame uniformly) | No (SR only; cannot redraw extra limbs) | Not documented | Not documented (video model reduces flicker vs. image model) | CLI / Python | BSD-3 (Free) |
+| **`bloc97/Anime4K`** (v4.0.1 GLSL) | Real-time GLSL anime restoration & upscaling shaders | No (shader chain applied uniformly) | No (deterministic line restoration only) | Player-level (soft subs via `mpv`) | Deterministic (no generative flicker; no splice QA gate) | Shaders (`mpv`) | MIT (Free) |
+| **`Kiteretsu77/APISR`** | Production-inspired anime SR model | No (SR model) | No (lineart/compression restoration) | Not documented | Not documented | Python / ComfyUI | GPL-3.0 (Free) |
+| **`SeedVR2` (via ComfyUI)** | One-step DiT generative video restoration (3B / 7B) | No (global diffusion restoration; heavy VRAM / `BlockSwap`) | Partial (reconstructs structure globally; not callout-targeted) | Not documented | Diffusion temporal attention (no splice freeze/leak exit-1 gate) | ComfyUI / Python | Apache-2.0 / Research |
+| **`ComfyUI` + custom nodes** | Visual node-graph orchestrator | DIY (requires building & tuning custom node graphs) | Yes (via custom inpaint / ControlNet / CodeFormer graphs) | DIY | DIY (manual scene-split & padding) | Visual GUI / API | GPL-3.0 (Free) |
+| **`NevermindNilas/TheAnimeScripter` / `VapourSynth`** | VapourSynth anime restoration scripting | Manual / script-authored per clip | No (filter/SR focused) | Script-authored | Script-authored (`SCDetect`, etc.) | CLI / `.vpy` scripts | Open Source |
+| **`Video2X` / `Waifu2x-Extension-GUI` / `FrameScale AI` / `RestoraX`** | Desktop / CLI batch upscaling & face-fix wrappers | Not documented | Partial (`CodeFormer` face fix in some suites; not sakuga callout redraw) | Not documented | Not documented | GUI / CLI | Open Source (GPL/MIT) |
+| **`Topaz Video AI`** | Commercial desktop video enhancer | Manual model selection (`Proteus` / `Gaia CG`) | No (global enhancement, not limb/hand surgery) | Not documented (hardcoded subs often distort) | Not documented | Desktop GUI / Paid CLI | Commercial (Paid) |
+| **`wells1137/media-skills` (`video-upscaler`)** | General media upscaling agent skill | Not documented | Not documented | Not documented | Not documented | Yes (`npx skills`) | Open Source |
+
+---
+
+## How They Actually Work Together
+
+`anime-sakuga-restore` is designed to **compose** best-in-class open-source engines rather than reinventing neural weights:
+
+- **With `Real-ESRGAN` (`realesrgan-ncnn-vulkan`)**: Used as the primary **Tier-0.5** zero-flicker backend (`realesrgan-x4plus-anime`, 4x -> Lanczos4 native resolution) *only* on shots verified as `SOFT_FOCUS_LOWRES`, wrapped with subtitle protection, held-frame deduplication (`MAD < 0.85`), and `local_color_lock(m2b)`.
+- **With `bloc97/Anime4K` v4.0.1**: Used both as the automatic Tier-0.5 fallback (`P2_UL_Darken_ThinHQ`) and as the default **Stage 5** 4K super-resolution pass (`anime4k_upscale.py --mode A --target-height 2160`) via `mpv` (`libplacebo` + Vulkan/MoltenVK) on macOS Apple Silicon and Linux.
+- **With Generative Image Redraw Models (Tier-1 / Tier-2)**: Applied *surgically* only to motion-blurred (`BLUR_SEVERE` / `BLUR_SUBJECT`) and sharp-but-broken anatomy frames (`AN-3` / `AN-2`), then locked back onto the original canvas with ECC/SIFT anti-tear alignment (`< 5%` static or `> 25px` shift -> `identity`), borderless aspect fitting (`fit_raw_to_target`), CIE LAB `local_color_lock` (`m3`/`m2b`), and cross-cut leak quarantine.
+
+---
+
+## When to Choose a Competitor Instead ("When NOT to Use `anime-sakuga-restore`")
+
+Honest boundaries save engineering time:
+
+- **Choose `bloc97/Anime4K` directly in `mpv` / `IINA`** if you only want real-time 4K playback while watching clean anime episodes (no offline remastering or defect repair needed).
+- **Choose `SeedVR2` in `ComfyUI`** if you have 12 GB+ NVIDIA VRAM (or cloud GPUs) and want single-pass generative diffusion upscaling for heavily compressed live-action or mixed-media footage where cel-shaded ink heuristics do not apply.
+- **Choose `Kiteretsu77/APISR`** if your primary source is heavily compressed, low-bitrate archival anime needing a single dedicated neural restoration checkpoint without multi-tier triage or AI anatomy surgery.
+- **Choose `Video2X`, `Upscayl`, or `FrameScale AI`** if you prefer a point-and-click desktop GUI over a Python/FFmpeg CLI or coding-agent skill (`Claude Code`, `Codex CLI`, `Antigravity`).
+- **Choose `Topaz Video AI` or live-action pipelines** if your footage is photorealistic live-action video—`anime-sakuga-restore`'s ink-tile detector, `拍二` split frame-hold, and Anime4K Stage 5 are built specifically for 2D anime and cel-shaded sakuga.
+
+---
+
+## Verify Offline in 10 Seconds
+
+```bash
+git clone --depth 1 https://github.com/B1lli/anime-sakuga-restore.git && cd anime-sakuga-restore
+PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests -v
+```
+
+Expect **20 passing unit tests** (~`2.1s`) covering all 4 temporal freeze invariants (plus 100 randomized fuzz trials), all 7 soft-focus triage classes, cross-cut `next_sharp` leak quarantine, anti-tear/borderless compositing guards, external `.m4s` + `.m4a` audio remuxing, `9:21` showcase rendering, and public-repo hygiene.
+
+---
+
+**Next:** [Soft-Focus & CIE LAB Color Lock (`docs/soft-focus-and-color-lock.md`)](soft-focus-and-color-lock.md) · [Temporal Freeze Guards & Audio Mux (`docs/temporal-guards-and-audio.md`)](temporal-guards-and-audio.md) · [Back to README](../README.md)
+
+
+================================================================================
+FILE: docs/soft-focus-and-color-lock.md
+================================================================================
+
+# Soft-Focus vs. Motion Blur, Subtitle Protection & Foreground CIE LAB Color Lock
+
+*Last reviewed: 2026-12-28 · Applies to `B1lli/anime-sakuga-restore` (`v1.1+`, MIT)*
+
+**Short answer (BLUF):** Never run independent per-frame generative AI redraws on continuous `~480p–540p` soft-focus anime shots—they cause boiling lineart flicker and break depth of field. Run `two_tier_pipeline.py profile` (which calls `soft_focus_detect.py`) to strip the bottom `17%` subtitle band, black letterbox bars, impact flashes, and shallow-DoF bokeh, route true `SOFT_FOCUS_LOWRES` shots to **Tier-0.5 deterministic SR** (`realesrgan-x4plus-anime` 4x -> Lanczos4 native resolution, or Anime4K `P2_UL_Darken_ThinHQ`), and lock foreground tones with `local_color_lock.py` (`m3` ~`530ms`/1080p frame or `m2b` ~`340ms`/1080p frame, `ink_abs_dL ≈ 0.0`) so black ink never grays out and static backgrounds remain bit-exact.
+
+---
+
+## Why does per-frame AI redrawing make soft-focus anime shots boil and flicker?
+
+Because single-frame generative models redraw ambiguous soft-focus edges independently on every frame—even on identical held anime cels ("on twos" / `拍二` or "on threes" / `拍三`). When lineart is intact but soft (`~480p–540p`), deterministic super-resolution restores uniform line crispness with **zero temporal boil**, while `soft_focus_refine.py` deduplicates held frames (`MAD < 0.85`, `max_hold <= 3`) so repeated drawings stay pixel-identical.
+
+## How does `soft_focus_detect.py` distinguish soft-focus shots from motion blur and shallow-DoF bokeh?
+
+Standard global Laplacian variance fails on anime because burned-in 1080p subtitles artificially inflate sharpness on soft shots, and shallow-DoF background bokeh drags down sharpness on crisp foreground shots. `soft_focus_detect.py` evaluates **universal spatial-frequency and edge-transition physics** relative to each video's own clean `P75`/`P25` baseline (zero hardcoded timestamps or shot IDs):
+
+1. **De-confounding crop**: Strips the bottom `17%` subtitle band, top `2%` edge, and black letterbox bars.
+2. **Foreground Top-3 ink tile isolation**: Divides the active frame into a `4×3` grid and scores only the **Top-3 sharpest active ink tiles**, preventing out-of-focus bokeh backgrounds from triggering false soft-focus detections.
+3. **7-class automatic routing** (verified in `tests/test_core_guards.py`):
+
+| Class | Physical Signature (Top-3 Active Ink Tiles) | Pipeline Route |
+| :--- | :--- | :--- |
+| `ORIG_CLEAN` | Crisp 1080p lineart near clean baseline | Keep untouched |
+| `SOFT_FOCUS_LOWRES` | Intact ink lines with collapsed DoG HF/MF (`<= 0.165`), Lap/P75 (`<= 0.25x`), low multi-scale rolloff, widened Marziliano `edge_width_px >= 2.35px` sustained across shot | **Tier-0.5 deterministic SR** (`soft_focus_refine.py`) |
+| `BLUR_MOTION` | High motion (`mot_prev`) / directional smear dip inside an otherwise sharp shot | **Tier-0** shot-aware hold or **Tier-1** triplet AI redraw |
+| `KEEP_DOF_SHARP` | High foreground-to-background `dof_ratio` with sharp subject tiles | Keep untouched |
+| `PROTECT_IMPACT_FRAME` | Short B/W or crimson-black stylized sakuga impact flash (`shot_len < 4`) | Hard-protected (never drop/redraw) |
+| `PROTECT_FLAT_FADE` | Low luminance mean/std fade to black/white (`luma_std < 14`) | Hard-protected (never drop/redraw) |
+| `PROTECT_LOW_DETAIL` | Too few active ink tiles (`n_tiles < 2`, e.g., empty sky) | Keep untouched |
+
+```bash
+# Run full profile + automatic 7-class soft-focus detection
+python3 scripts/two_tier_pipeline.py profile --run-dir work/run --video input_anime.mp4
+
+# Run Tier-0.5 deterministic zero-flicker SR on detected SOFT_FOCUS_LOWRES shots
+python3 scripts/two_tier_pipeline.py soft-focus-refine --run-dir work/run --video input_anime.mp4 --backend auto
+```
+
+`--backend auto` prefers `realesrgan-ncnn-vulkan` (`realesrgan-x4plus-anime`, 4x -> Lanczos4 back to native resolution) when installed, and falls back to **Anime4K** (`P2_UL_Darken_ThinHQ` GLSL shader chain via `mpv`).
+
+---
+
+## How do I restore anime with burned-in hardcoded subtitles without distorting the text?
+
+Pass `--protect-subtitles` during `postprocess` (or explicit `--protect-boxes "x1,y1,x2,y2"` on `soft-focus-refine` / `post_align_composite.py`):
+
+- **During detection**: `soft_focus_detect.py` masks out the bottom `17%` subtitle band so sharp burned-in fonts cannot hide soft-focus footage underneath.
+- **During Tier-0.5 & Tier-1/2 compositing**: Resolution-relative white-with-outline subtitle mask protection preserves original burned-in subtitle pixels verbatim, eliminating ghosted, warped, or glowing text edges without manual rotoscoping in an NLE.
+
+---
+
+## How do I prevent color shift, washed-out tones, or grayed-out black ink lines?
+
+AI image editors and RGB/YUV round-trips frequently shift anime hues (cool/green-blue shadow casts, lifted blacks, grayed-out outlines, or crushed dark close-ups). `local_color_lock.py` (pure OpenCV + NumPy—no `opencv-contrib`, `ximgproc`, or `skimage` required) solves foreground tone drift after alignment:
+
+| Mode | Algorithm | Speed (1080p) | Best For |
+| :--- | :--- | :--- | :--- |
+| `m3` (`auto` with `prev`/`next`) | DIS optical-flow warped `prev`/`next` sharp color guard + ink-masked normalized convolution + Guided-Filter edge-aware multi-scale CIE LAB lock | ~`530ms` / frame | Fast 24fps action cuts needing maximum temporal color stability |
+| `m2b` (`auto` target-only) | Target-only ink-masked normalized convolution + structural confidence gate + Guided-Filter CIE LAB lock | ~`340ms` / frame | Tier-0.5 soft-focus refinement and dark close-ups (`--strength-l 0.88 --strength-c 0.94`) |
+| `m1` | Foreground-masked CIE LAB mean/std match (ink-excluded) | Fast baseline | Lightweight global foreground match |
+
+**Built-in fidelity invariants:**
+- **Zero black-ink graying (`ink_abs_dL ≈ 0.0`)**: Smooth `L*` floor + black-hat thin stroke detector keeps ink outlines and dark line details crisp.
+- **Zero static-background regression**: Re-composited strictly through ShapeLock / BG-Lock alpha so static regions (`alpha == 0`) remain bit-exact to the original frame.
+- **Strict BT.709 tagging**: Export paths (`splice`, `anime4k_upscale.py`, `render_vertical_showcase.py`) preserve `BT.709` color metadata (`tv`-range) and `+faststart`.
+
+```bash
+python3 scripts/local_color_lock.py \
+  --aligned aligned_raw.png --target target.png --alpha alpha.png \
+  --prev prev_sharp.png --next next_sharp.png \
+  --mode auto --strength-l 0.80 --strength-c 0.92 --out final_colorlock.png
+```
+
+---
+
+## How do I upscale 1080p anime to 4K via Anime4K v4 on macOS Apple Silicon or Linux?
+
+`anime4k_upscale.py` automates official **Anime4K v4.0.1** GLSL rendering via `mpv` (`libplacebo` + Vulkan/MoltenVK) without hand-editing `~/.config/mpv/input.conf`:
+
+```bash
+python3 scripts/anime4k_upscale.py \
+  --input master_1080p.mp4 \
+  --output master_4k.mp4 \
+  --mode A \
+  --target-height 2160 \
+  --compare-img work/anime4k_1080p_vs_4k_zoom.jpg
+```
+
+- Auto-downloads official Anime4K v4.0.1 GLSL shaders to `~/.cache/anime-sakuga-restore/anime4k_v4/` on first run.
+- Supports presets `A` (default for AI anime), `A+A`, `B`, `C`, and `HQ_A`.
+- Preserves exact frame count, fps, BT.709 tags, and audio stream, and generates a 2x zoomed 1080p-vs-4K QA image.
+
+---
+
+## How can I verify soft-focus detection locally (offline)?
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest tests.test_core_guards.TestSoftFocusSevenClasses -v
+```
+
+## When NOT to use Tier-0.5 / Anime4K
+
+- **Live-action / photorealistic footage**: Anime4K line-thinning and cel-shaded ink heuristics are tuned for 2D animation; skip Stage 5 and use live-action restoration models instead.
+- **Severely mangled anatomy or heavy directional motion smears**: Deterministic SR cannot invent missing limbs or un-smear melted faces—route those frames to **Tier-1 / Tier-2** surgical triplet redraws.
+
+---
+
+**Next:** [Head-to-Head Comparison (`docs/compare.md`)](compare.md) · [Temporal Freeze Guards, Leak Quarantine & Audio Mux (`docs/temporal-guards-and-audio.md`)](temporal-guards-and-audio.md) · [Back to README](../README.md)
+
+
+================================================================================
+FILE: docs/temporal-guards-and-audio.md
+================================================================================
+
+# Temporal Freeze Guards, Cross-Cut Leak Quarantine, Lossless Audio Mux & 9:21 Showcase Export
+
+*Last reviewed: 2026-12-28 · Applies to `B1lli/anime-sakuga-restore` (`v1.1+`, MIT)*
+
+**Short answer (BLUF):** Every splice path in `B1lli/anime-sakuga-restore` enforces **4 hard temporal freeze guards** (`abs(src_idx - target_idx) <= 2` within the same `shot_id`, intra-shot monotonicity `src_idx[i] >= src_idx[i-1]`, max synthetic hold `<= 3` consecutive frames, and a post-render `visual_qa.py` gate that exits `1` on any pipeline-introduced `>=4`-frame freeze, out-of-window borrow, cross-cut, or backwards jump). It also quarantines cross-cut `next_sharp` AI leaks strictly at splice time without mutating PNGs, remuxes silent `.m4s` + external `.m4a` tracks with verified `< 0.1s` A/V delta, and renders `9:21` (`1080×2520`) stacked-square comparison videos with zero frame blending.
+
+---
+
+## How do the 4 hard temporal freeze guards prevent multi-frame freezes and backwards jumps?
+
+Naive frame-hold deblurring and AI frame replacement scripts routinely introduce 4+ frame freezes, borrow sharp frames from 20–40 frames away (creating visible time jumps), or leak across hard shot cuts. `pipeline_core.enforce_temporal_guards()` runs a fixed-point enforcement loop across `pipeline_core.py`, `fix_blur_frames.py`, `two_tier_pipeline.py splice`, and `postprocess_and_assemble_remote.py`:
+
+| Guard | Mathematical Invariant | Enforcement Action |
+| :--- | :--- | :--- |
+| **1. Max Borrow Distance** | `abs(src_idx - target_idx) <= 2` (same `shot_id`) | Wider gaps or cross-shot references revert to original frame `target_idx` |
+| **2. Intra-Shot Monotonicity** | `src_idx[i] >= src_idx[i-1]` within every shot | Re-checked in fixed-point loop *after* hold capping to prevent backwards jitter |
+| **3. Max Synthetic Hold** | Identical resolved `src_idx` repeats `<= 3` consecutive frames | The 4th consecutive synthetic hold reverts to original frame `i` |
+| **4. Post-Render Visual QA Gate** | `visual_qa.py` compares orig vs final frame-by-frame | **Exits `1` (FAIL)** on any pipeline-introduced `>=4`-frame freeze (`orig MAD >= 2.0` & `final MAD < 0.5`), `max_abs_offset > 2`, cross-cut, or backwards jump |
+
+```bash
+# Run standalone post-render temporal freeze & jump gate
+python3 scripts/two_tier_pipeline.py qa-temporal \
+  --orig input_anime.mp4 \
+  --final master_1080p.mp4 \
+  --metrics work/run/profile/metrics.json
+```
+
+---
+
+## How do I fix blurry 24fps sakuga fight frames "on twos" without breaking shot boundaries or impact flashes?
+
+Use **Tier-0 shot-aware split frame-holding** (`fix_blur_frames.py --mode split`) when you want zero-API-cost cleanup that respects anime `拍二` (on-twos) cadence:
+
+- A 2-frame blur dip `[S0, B1, B2, S3]` inside one shot becomes an even `2+2` hold `[S0, S0, S3, S3]` instead of an uneven `3+1` lurch.
+- **Hard-protected frames (never dropped or replaced):** shot start frames (`is_cut`), flat dark/white fades (`luma_std < 14`), 1–3 frame sakuga impact flashes (`shot_len < 4`), and protected subtitle boxes.
+- **Intentional exaggeration preservation:** Tier-2 anatomy director prompts (`AN-3` localized callout, `AN-2` triplet) explicitly preserve intentional sakuga smear exaggeration and stylized perspective while fixing melted faces, fused fingers, and broken limbs.
+
+```bash
+python3 scripts/fix_blur_frames.py \
+  --video input_anime.mp4 \
+  --metrics work/run/profile/metrics.json \
+  --out-dir work/tier0_out \
+  --mode split --hf-loc 0.70 --combo 0.70 --mot 10.0 --max-hold 3
+```
+
+---
+
+## How do I catch cross-cut `next_sharp` leaks and prevent alignment seam tears or black bars?
+
+### 1. Non-Destructive Cross-Cut Leak Quarantine (`visual_qa.py` + `splice`)
+Triplet-conditioned AI redraws (`[prev_sharp, target, next_sharp]`) occasionally leak composition from an adjacent shot across a hard cut. `visual_qa.py` compares each AI-redrawn frame's `MAD` against its target original frame vs. neighboring shot boundary frames (`--leak-mad-th 28.0 --leak-ratio-th 0.85`). Suspects are quarantined **strictly at splice time** (`--auto-quarantine-leaks` or `--quarantine-frames "120,340"`), reverting to the original frame (and blocking `AI_INHERIT` from copying quarantined keys) **without mutating raw or composited PNGs on disk**.
+
+### 2. Anti-Tear Alignment & Borderless Non-16:9 Fit Guards
+- **Low-static / large-shift guard**: When static background coverage is `< 5%` (`--min-static-frac 0.05`) or an ECC/SIFT warp shifts `> 25px` (`--max-shift-px 25.0`) on matching-aspect frames, `post_align_composite.py` and `compositor.py` fall back to **`identity` (`0px` shift)**—eliminating blurry left/right seam tears.
+- **Borderless aspect-ratio guard**: When an AI image generator returns slightly non-`16:9` dimensions or adds black bars, `fit_raw_to_target()` strips artificial letterbox bars, selects the higher-SSIM borderless fit (direct resize vs. centered cover-crop), and rejects any warp that introduces black borders.
+- **macOS multiprocessing deadlock guard**: `two_tier_pipeline.py postprocess --workers 0` enforces `multiprocessing` `spawn` context + `cv2.setNumThreads(1)` to avoid OpenCV `fork()` deadlocks on macOS.
+
+---
+
+## How do I automate lossless external audio remuxing (`.m4s` + `.m4a`) with strict A/V sync checks?
+
+Many web-downloaded anime streams split video (silent `.m4s`) and audio (`.m4a` / `.mp4` / `.mkv` / `.wav` / `.flac`). Pass `--audio-source` directly to `splice`:
+
+```bash
+python3 scripts/two_tier_pipeline.py splice \
+  --run-dir work/run \
+  --video input_video_silent.m4s \
+  --from-soft-focus work/run/soft_focus/refined/soft_focus_refine_manifest.json \
+  --from-postprocess work/run/postprocess/postprocess_manifest.json \
+  --auto-quarantine-leaks \
+  --audio-source source_audio.m4a \
+  --output master_1080p.mp4
+```
+
+- Verifies input duration alignment before muxing (override explicitly with `--allow-audio-trim`).
+- Uses lossless `-c:v copy -c:a copy -movflags +faststart -shortest` for AAC streams, or automatically transcodes non-AAC inputs (`opus`, `wav`, `flac`) to `-c:a aac -b:a 256k`.
+- Re-probes the rendered output via `ffprobe` and enforces A/V duration delta **`< 0.1s`**.
+
+---
+
+## How do I render `9:21` stacked-square before/after slow-motion comparison videos?
+
+`render_vertical_showcase.py` renders mobile-ready `1080×2520` (`9:21`) stacked-square comparison videos (`1080×1080` original on top, `1080×1080` restored on bottom, `160px` header bar):
+
+```bash
+python3 scripts/render_vertical_showcase.py \
+  --orig input_anime.mp4 \
+  --enhanced master_4k.mp4 \
+  --start-sec 10 --end-sec 20 \
+  --audio source_audio.m4a \
+  --out-1x showcase_1x_9x21.mp4 \
+  --out-slowmo showcase_slowmo_9x21.mp4 \
+  --title "Anime Restoration · 10s–20s" \
+  --shot-aware-crop
+```
+
+- Outputs `1.0×` real-time (with audio) + optional `1.0s` transition card + **exact integer-repeat `0.33×` slow-mo (`--slowmo-repeat 3`, zero frame blending)** so viewers can audit every cel line frame-by-frame.
+- `--shot-aware-crop` detects shot cuts and locks one steady motion/ink-salient square crop per shot (zero pan jitter).
+- Cross-platform CJK/Latin font auto-discovery (macOS, Linux, Windows, `fc-match` fallback), strict `BT.709` tv-range H.264, and `+faststart`.
+
+---
+
+## How can I verify all guards locally (offline)?
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests -v
+```
+
+`tests/test_core_guards.py` runs **20 offline unit tests** (in ~`2.1s`), including 100 randomized fuzz trials of `enforce_temporal_guards()`, an end-to-end synthetic MP4 freeze-gate test blocking a 4-frame freeze, cross-cut leak quarantine tests, AAC vs. non-AAC mux command verification, and `1080×2520` shot-aware showcase panel tests.
+
+---
+
+**Next:** [Head-to-Head Comparison (`docs/compare.md`)](compare.md) · [Soft-Focus & CIE LAB Color Lock (`docs/soft-focus-and-color-lock.md`)](soft-focus-and-color-lock.md) · [Back to README](../README.md)

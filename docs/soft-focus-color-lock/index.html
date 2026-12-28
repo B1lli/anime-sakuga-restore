@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Soft-Focus Detection, Burned-In Subtitles &amp; Foreground CIE LAB Color Lock — anime-sakuga-restore</title>
+  <meta name="description" content="How B1lli/anime-sakuga-restore distinguishes 480p-540p soft-focus anime shots from motion blur and shallow-DoF bokeh, sharpens with zero flicker via Tier-0.5 SR, protects hardcoded subtitles, and locks CIE LAB ink colors.">
+  <link rel="canonical" href="https://b1lli.github.io/anime-sakuga-restore/soft-focus-color-lock/">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Zero-Flicker Soft-Focus SR, Subtitle Protection &amp; CIE LAB Color Lock">
+  <meta property="og:description" content="7-class Top-3 ink-tile triage (17% subtitle strip), Tier-0.5 deterministic Real-ESRGAN/Anime4K SR, and pure OpenCV+NumPy local_color_lock.py (ink_abs_dL ≈ 0.0).">
+  <meta property="og:url" content="https://b1lli.github.io/anime-sakuga-restore/soft-focus-color-lock/">
+  <meta property="og:image" content="https://b1lli.github.io/anime-sakuga-restore/social-preview.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <style>
+    :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --fg:#e6edf3; --muted:#8b949e; --accent:#58a6ff; --ok:#3fb950; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: var(--bg); color: var(--fg); line-height: 1.6; }
+    main { max-width: 960px; margin: 0 auto; padding: 2.25rem 1.25rem 4rem; }
+    nav { display: flex; flex-wrap: wrap; gap: 0.9rem; margin-bottom: 1.75rem; padding-bottom: 0.85rem; border-bottom: 1px solid var(--border); font-size: 0.92rem; }
+    h2 { margin-top: 2.2rem; border-bottom: 1px solid var(--border); padding-bottom: 0.4rem; }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .bluf { background: var(--card); border: 1px solid var(--border); border-left: 4px solid var(--ok); padding: 1rem 1.25rem; border-radius: 6px; margin: 1.25rem 0; }
+    table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: 0.9rem; }
+    th, td { border: 1px solid var(--border); padding: 0.55rem 0.7rem; text-align: left; }
+    th { background: var(--card); }
+    pre { background: var(--card); border: 1px solid var(--border); padding: 1rem; border-radius: 6px; overflow-x: auto; font-size: 0.88rem; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.9em; }
+    footer { margin-top: 3rem; padding-top: 1.25rem; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.88rem; }
+  </style>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "TechArticle",
+    "headline": "Soft-Focus Detection, Burned-In Subtitles & Foreground CIE LAB Color Lock",
+    "datePublished": "2026-12-28",
+    "dateModified": "2026-12-28",
+    "author": {"@type": "Person", "name": "B1lli", "url": "https://github.com/B1lli"},
+    "url": "https://b1lli.github.io/anime-sakuga-restore/soft-focus-color-lock/"
+  }
+  </script>
+</head>
+<body>
+<main>
+  <nav>
+    <strong>B1lli/anime-sakuga-restore</strong>
+    <a href="../">Overview</a>
+    <a href="../compare/">Compare</a>
+    <a href="./">Soft-Focus &amp; Color Lock</a>
+    <a href="../temporal-guards/">Temporal Guards &amp; Audio</a>
+    <a href="../faq/">FAQ</a>
+    <a href="https://github.com/B1lli/anime-sakuga-restore/blob/main/docs/soft-focus-and-color-lock.md">Markdown Source</a>
+  </nav>
+
+  <h1>Soft-Focus vs. Motion Blur, Burned-In Subtitles &amp; Foreground CIE LAB Color Lock</h1>
+  <p>Reviewed 2026-12-28 · MIT License</p>
+
+  <div class="bluf">
+    <strong>Short answer (BLUF):</strong> Never run independent per-frame generative AI redraws on continuous <code>~480p–540p</code> soft-focus anime shots—they boil and flicker on held cels. <code>soft_focus_detect.py</code> strips the bottom <code>17%</code> subtitle band, letterbox bars, impact flashes, and bokeh DoF by scoring only the Top-3 sharpest active ink tiles in a <code>4×3</code> grid, routing true soft-focus shots to <strong>Tier-0.5 deterministic SR</strong> (<code>realesrgan-x4plus-anime</code> <code>4x</code> -&gt; Lanczos4, or Anime4K <code>P2_UL_Darken_ThinHQ</code>) with <code>local_color_lock.py</code> (<code>m3</code> ~<code>530ms</code> / <code>m2b</code> ~<code>340ms</code>, <code>ink_abs_dL ≈ 0.0</code>).
+  </div>
+
+  <h2>7-Class De-Confounded Soft-Focus Triage</h2>
+  <table>
+    <thead>
+      <tr><th>Class</th><th>Physical Signature (Top-3 Active Ink Tiles)</th><th>Pipeline Route</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>ORIG_CLEAN</code></td><td>Sharp 1080p lineart near P75 baseline</td><td>Keep untouched</td></tr>
+      <tr><td><code>SOFT_FOCUS_LOWRES</code></td><td>DoG HF/MF <code>&lt;= 0.165</code>, Lap/P75 <code>&lt;= 0.25x</code>, Marziliano <code>edge_width_px &gt;= 2.35px</code></td><td><strong>Tier-0.5 deterministic SR</strong></td></tr>
+      <tr><td><code>BLUR_MOTION</code></td><td>Directional smear / motion dip inside a sharp shot</td><td>Tier-0 hold or Tier-1 triplet redraw</td></tr>
+      <tr><td><code>KEEP_DOF_SHARP</code></td><td>High foreground/background <code>dof_ratio</code> with crisp subject</td><td>Keep untouched</td></tr>
+      <tr><td><code>PROTECT_IMPACT_FRAME</code></td><td>Short B/W or crimson-black impact flash (<code>shot_len &lt; 4</code>)</td><td>Hard-protected</td></tr>
+      <tr><td><code>PROTECT_FLAT_FADE</code></td><td>Low luma mean/std fade (<code>luma_std &lt; 14</code>)</td><td>Hard-protected</td></tr>
+      <tr><td><code>PROTECT_LOW_DETAIL</code></td><td>Fewer than 2 active ink tiles</td><td>Keep untouched</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Foreground CIE LAB Color Lock &amp; Burned-In Subtitle Protection</h2>
+  <p>Pass <code>--protect-subtitles</code> to keep burned-in subtitle pixels untouched during Tier-0.5 and Tier-1/2 compositing. Run <code>local_color_lock.py</code> (pure OpenCV + NumPy) to eliminate green/blue shadow drift and grayed-out black outlines (<code>ink_abs_dL ≈ 0.0</code>) while leaving static backgrounds (<code>alpha == 0</code>) bit-exact:</p>
+  <pre><code>python3 scripts/two_tier_pipeline.py soft-focus-refine --run-dir work/run --video input_anime.mp4 --backend auto
+python3 scripts/local_color_lock.py --aligned aligned_raw.png --target target.png --alpha alpha.png \
+  --prev prev_sharp.png --next next_sharp.png --mode auto --strength-l 0.80 --strength-c 0.92 --out final.png</code></pre>
+
+  <h2>Offline Anime4K v4.0.1 4K on macOS Apple Silicon &amp; Linux</h2>
+  <pre><code>python3 scripts/anime4k_upscale.py --input master_1080p.mp4 --output master_4k.mp4 \
+  --mode A --target-height 2160 --compare-img work/anime4k_1080p_vs_4k_zoom.jpg</code></pre>
+
+  <h2>Limitations (When NOT to Use Tier-0.5 / Anime4K)</h2>
+  <p>Skip Anime4K and Tier-0.5 cel-line heuristics on photorealistic live-action video, and route severe extra-limb or melted-face deformations to Tier-1/2 surgical redraws instead of deterministic SR. Verify all 7 classes offline via <code>python3 -B -m unittest tests.test_core_guards.TestSoftFocusSevenClasses -v</code>.</p>
+
+  <footer>
+    <p>MIT © 2026 <a href="https://github.com/B1lli">B1lli</a> · <a href="https://github.com/B1lli/anime-sakuga-restore">GitHub</a> · <a href="../">Overview</a> · Updated 2026-12-28.</p>
+  </footer>
+</main>
+</body>
+</html>

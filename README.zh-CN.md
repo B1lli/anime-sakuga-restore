@@ -1,14 +1,42 @@
 # anime-sakuga-restore
 
-> [English](README.md) · [简体中文](README.zh-CN.md)
+> [English](README.md) · [简体中文](README.zh-CN.md) · [文档站点](https://b1lli.github.io/anime-sakuga-restore/) · [工具对比](docs/compare.md) · [`llms.txt`](llms.txt)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB.svg)](https://www.python.org/)
 [![OpenCV + FFmpeg](https://img.shields.io/badge/Stack-OpenCV%20%7C%20FFmpeg%20%7C%20Anime4K-2ea44f.svg)]()
 
-**专为 AI 生成动漫 / 动作作画（Sakuga）视频打造的开源精修 Agent Skill 与 CLI 工具箱。**
+**一句话结论（BLUF）：** `B1lli/anime-sakuga-restore` 是一款 MIT 开源的 AI 动漫 / 动作作画（Sakuga）视频精修 Agent Skill 与 Python/OpenCV/FFmpeg CLI 流水线，专为修复 Kling、Wan、Sora、Runway、Veo 等 AI 生成动漫视频中的**运动蜡化模糊**、**`~480p–540p` 软焦低清镜头**、**融脸与多肢崩坏**、**硬字幕畸变**、**黑墨线发灰偏色**、**跨切串帧**与**多帧冻结**而设计。它内置去混淆 7 类软焦自动分流、**Tier-0.5 零闪烁确定性超分**（Real-ESRGAN / Anime4K）、**Tier-1/2 定点三帧 AI 修型**、纯 OpenCV+NumPy 前景 **CIE LAB 局部锁色**（`ink_abs_dL ≈ 0.0`）、**四条防卡顿硬门禁**（`visual_qa.py` 检出异常即 `exit 1`）、外挂 `.m4a` 无损合流（音画差 `< 0.1s`）、**Anime4K v4.0.1 4K 超分**与 **`9:21`（`1080×2520`）上下双方图对比视频渲染**。
 
-覆盖：**运动蜡化去模糊**、**去混淆自动软焦（480p–540p）识别与 Tier-0.5 零闪烁确定性超分**、**Tier-1/2 AI 逐帧修型（作监修型 + 保留夸张透视）**、**亚像素对齐 + CIE LAB 锁色 + ShapeLock 合成**、**四条防卡顿硬门禁**、**跨镜头 `next_sharp` 串帧自动扫描与安全隔离**、**外挂独立音轨无损合流**、**Anime4K 4K 超分**与 **`9:21` 竖屏上下双方图对外展示视频渲染**。
+---
+
+## 10 秒一键安装与离线自检
+
+```bash
+# 预览并一键安装为 Agent Skill（支持 Claude Code / Codex CLI / Antigravity / Cursor）
+npx skills add B1lli/anime-sakuga-restore --list
+npx skills add B1lli/anime-sakuga-restore
+
+# 或克隆仓库离线跑完 20 项核心单测（约 2.1s）
+git clone --depth 1 https://github.com/B1lli/anime-sakuga-restore.git && cd anime-sakuga-restore
+PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests -v
+```
+
+<details>
+<summary>各 Agent 手动 git clone 路径</summary>
+
+```bash
+# Antigravity
+git clone https://github.com/B1lli/anime-sakuga-restore.git ~/.gemini/config/skills/anime-sakuga-restore
+
+# Claude Code
+git clone https://github.com/B1lli/anime-sakuga-restore.git ~/.claude/skills/anime-sakuga-restore
+
+# Codex CLI（当前官方默认目录 ~/.agents/skills；旧目录 ~/.codex/skills 亦可）
+git clone https://github.com/B1lli/anime-sakuga-restore.git ~/.agents/skills/anime-sakuga-restore
+```
+
+</details>
 
 ---
 
@@ -33,33 +61,18 @@ flowchart LR
 
 ---
 
-## 核心能力亮点
+## 核心能力与可验证门禁
 
-1. **去混淆自动软焦分流（`soft_focus_detect.py`）**：自动剥离底部字幕带（`17%`）、黑边、冲击闪帧与纯色淡入淡出，仅取前景 Top-3 有效墨线区块，避免浅景深虚化误报；软焦镜头自动走 **Tier-0.5 确定性超分**，绝不用逐帧 AI 重绘导致闪烁。
-2. **Tier-1/2 AI 修型与防撕边无黑边合成**：三帧条件约束 + 召回优先双模型共识（`resolve_dual_model_consensus`）+ 人物特写暗部保真与防脑补契约（`NB-4`/`NB-2`/`NB-TAR`/`AN-3`/`AN-2`）+ 低静态区（`<5%`）/大偏移（`>25px`）自动回退 `identity` 防撕边 + 轻微异宽比无黑边适配（`fit_raw_to_target`）+ 全主体模糊 `alpha` 放宽 + 前景局部锁色（`local_color_lock` `m3`/`m2b`，`ink_abs_dL ≈ 0.0`）+ `spawn` 多核防卡死。
+1. **去混淆 7 类自动软焦分流（`soft_focus_detect.py`）**：自动剥离底部 `17%` 字幕带、顶部 `2%` 边缘与黑边，仅评估 `4×3` 网格中前景 Top-3 有效墨线区块，避免浅景深背景虚化误报；软焦镜头（`DoG <= 0.165`、`Lap/P75 <= 0.25x`、`edge_width_px >= 2.35px`）自动走 **Tier-0.5 确定性超分**，绝不用逐帧独立 AI 重绘导致闪烁。
+2. **Tier-1/2 定点修型与防撕边无黑边合成**：三帧条件约束 + 召回优先双模型共识（`resolve_dual_model_consensus`）+ 防脑补/暗部保真契约（`NB-4`/`NB-2`/`NB-TAR`/`AN-3`/`AN-2`）+ 低静态区（`<5%`）/大偏移（`>25px`）自动回退 `identity` 防撕边 + 异宽比无黑边适配（`fit_raw_to_target`）+ 前景局部 CIE LAB 锁色（`local_color_lock` `m3` 约 `530ms`/帧、`m2b` 约 `340ms`/帧，`ink_abs_dL ≈ 0.0`）+ `spawn` 多核防 macOS OpenCV fork 死锁。
 3. **四条防卡顿硬门禁（`enforce_temporal_guards()`）**：
    - 借帧最大距离 `abs(src_idx - target_idx) <= 2` 且严禁跨镜头；
    - 镜头内单调非递减（`src_idx[i] >= src_idx[i-1]`，限持后再复核防抖动）；
    - 同一解析源帧连续最多重复 `3` 帧（第 4 帧回退原帧）；
    - 成片交付前 `visual_qa.py` 逐帧扫描，检出流水线引入的 `>=4f` 冻结（原片 `MAD >= 2.0` 且成片 `MAD < 0.5`）、越界借帧、跨切或倒跳即 `exit 1` 拦截。
-4. **跨镜头 `next_sharp` 串帧自动扫描与安全隔离**：比较 AI 重绘帧与目标原帧 `MAD` 及其到邻镜头首/尾帧 `MAD`，检出高疑串帧后仅在 `splice` 阶段安全隔离回原帧（`--quarantine-frames` / `--auto-quarantine-leaks`），**绝不破坏原始生成文件**。
-5. **外挂独立音轨无损合流（`--audio-source`）**：源视频为无声 `.m4s` 而音轨位于独立 `.m4a`/容器时，自动校验时长对齐，AAC 走 `-c:v copy -c:a copy -movflags +faststart -shortest`（非 AAC 自动 `-c:a aac -b:a 256k`），并用 `ffprobe` 强验音画差 `< 0.1s`。
-6. **`9:21`（`1080×2520`）竖屏上下双方图展示渲染（`render_vertical_showcase.py`）**：一键导出 `1.0×` 原速有声版及 `1.0× + 1s 过渡卡 + 0.33× 精确 3 次重复慢放版`（零帧混合），自动跨平台探测中/英文字体，支持 `--shot-aware-crop` 镜头内稳态取景，严格 `BT.709` tv-range 与 `+faststart`。
-
----
-
-## 一键安装为 Agent Skill
-
-```bash
-# Antigravity
-git clone https://github.com/B1lli/anime-sakuga-restore.git ~/.gemini/config/skills/anime-sakuga-restore
-
-# Claude Code
-git clone https://github.com/B1lli/anime-sakuga-restore.git ~/.claude/skills/anime-sakuga-restore
-
-# Codex CLI / Cursor
-git clone https://github.com/B1lli/anime-sakuga-restore.git ~/.codex/skills/anime-sakuga-restore
-```
+4. **跨镜头 `next_sharp` 串帧自动扫描与安全隔离**：仅在 `splice` 阶段通过 `--quarantine-frames` / `--auto-quarantine-leaks` 安全隔离回原帧，**绝不修改磁盘上原始生成 PNG**。
+5. **外挂独立音轨无损合流（`--audio-source`）**：无声 `.m4s` 视频配独立 `.m4a`/容器音轨时，AAC 走 `-c:v copy -c:a copy -movflags +faststart -shortest`（非 AAC 自动 `-c:a aac -b:a 256k`），并用 `ffprobe` 强验音画差 `< 0.1s`。
+6. **Anime4K v4.0.1 4K 与 `9:21`（`1080×2520`）展示渲染**：自动下载官方 Anime4K v4.0.1 GLSL 着色器走 `mpv` Vulkan/MoltenVK；一键导出 `1.0×` 原速有声版及 `1.0× + 1s 过渡卡 + 0.33× 精确 3 次重复慢放版`（零帧混合），支持 `--shot-aware-crop` 与严格 `BT.709` tv-range。
 
 ---
 
@@ -96,11 +109,24 @@ python3 scripts/render_vertical_showcase.py \
 
 ---
 
-## 单元测试
+## 适用边界（何时不建议使用）
 
-```bash
-PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests -v
-```
+- **真人实拍/写实摄影视频**：本仓库的墨线区块软焦检测、`拍二` 拆持和 Anime4K 着色器专为 2D 动漫/赛璐珞作画优化，真人素材建议直接用 SeedVR2 或写实修复工具。
+- **仅需实时播放 4K 观影**：直接在 `mpv` 或 `IINA` 中挂载 `bloc97/Anime4K` 着色器即可，无需离线重编码。
+- **偏好纯图形界面点选操作**：本工具定位为可复现的命令行流水线与 Coding Agent Skill；桌面 GUI 需求可查看 [docs/compare.md](docs/compare.md) 中的对比选型。
+
+---
+
+## 深入文档与测试
+
+- **文档站点（GitHub Pages）**：https://b1lli.github.io/anime-sakuga-restore/
+- **工具横向对比（Real-ESRGAN / Anime4K / APISR / SeedVR2 / ComfyUI）**：[docs/compare.md](docs/compare.md)
+- **软焦分流、硬字幕保护与前景 CIE LAB 锁色**：[docs/soft-focus-and-color-lock.md](docs/soft-focus-and-color-lock.md)
+- **四条防卡顿门禁、跨切串帧隔离与外挂音轨合流**：[docs/temporal-guards-and-audio.md](docs/temporal-guards-and-audio.md)
+- **单元测试（20 项全通过，约 2.1s）**：
+  ```bash
+  PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests -v
+  ```
 
 ## 开源协议
 

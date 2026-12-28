@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Troubleshooting &amp; FAQ — B1lli/anime-sakuga-restore</title>
+  <meta name="description" content="Failure-driven FAQ for B1lli/anime-sakuga-restore: fixing AI anime boiling flicker, protecting burned-in subtitles, preventing ink graying, blocking 4-frame freezes, macOS Apple Silicon Anime4K 4K, and Agent Skill install.">
+  <link rel="canonical" href="https://b1lli.github.io/anime-sakuga-restore/faq/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Troubleshooting &amp; FAQ — B1lli/anime-sakuga-restore">
+  <meta property="og:description" content="Direct BLUF answers to the top 8 developer &amp; creator questions about AI anime video restoration.">
+  <meta property="og:url" content="https://b1lli.github.io/anime-sakuga-restore/faq/">
+  <meta property="og:image" content="https://b1lli.github.io/anime-sakuga-restore/social-preview.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <style>
+    :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --fg:#e6edf3; --muted:#8b949e; --accent:#58a6ff; --ok:#3fb950; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: var(--bg); color: var(--fg); line-height: 1.6; }
+    main { max-width: 960px; margin: 0 auto; padding: 2.25rem 1.25rem 4rem; }
+    nav { display: flex; flex-wrap: wrap; gap: 0.9rem; margin-bottom: 1.75rem; padding-bottom: 0.85rem; border-bottom: 1px solid var(--border); font-size: 0.92rem; }
+    h2 { margin-top: 2rem; border-bottom: 1px solid var(--border); padding-bottom: 0.35rem; font-size: 1.2rem; }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .bluf { background: var(--card); border: 1px solid var(--border); border-left: 4px solid var(--ok); padding: 1rem 1.25rem; border-radius: 6px; margin: 1.25rem 0; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.9em; }
+    footer { margin-top: 3rem; padding-top: 1.25rem; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.88rem; }
+  </style>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "dateModified": "2026-12-28",
+    "author": {"@type": "Person", "name": "B1lli", "url": "https://github.com/B1lli"},
+    "mainEntity": [
+      {"@type": "Question", "name": "Why does per-frame AI redrawing make soft-focus 480p-540p anime flicker?", "acceptedAnswer": {"@type": "Answer", "text": "Independent generative passes reinterpret soft edges differently on every frame, causing boiling lineart even on held anime cels. Use soft_focus_detect.py + Tier-0.5 deterministic SR (realesrgan-x4plus-anime or Anime4K P2_UL_Darken_ThinHQ) with MAD < 0.85 held-frame deduplication."}},
+      {"@type": "Question", "name": "Can anime-sakuga-restore run 100% locally at zero API cost?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Video profiling, 7-class soft-focus detection, Tier-0 shot-aware frame holding, Tier-0.5 deterministic SR, temporal QA gating, lossless audio remuxing, Anime4K 4K upscaling, and 9:21 showcase rendering all run locally at zero API cost."}},
+      {"@type": "Question", "name": "How do I install it for Claude Code, Codex CLI, or Antigravity?", "acceptedAnswer": {"@type": "Answer", "text": "Run npx skills add B1lli/anime-sakuga-restore (preview first with --list), or clone into ~/.claude/skills/anime-sakuga-restore, ~/.agents/skills/anime-sakuga-restore, or ~/.gemini/config/skills/anime-sakuga-restore."}},
+      {"@type": "Question", "name": "How does it avoid destroying impact frames, flat fades, and sakuga smears?", "acceptedAnswer": {"@type": "Answer", "text": "soft_focus_detect.py classifies B/W or crimson-black flashes (shot_len < 4) as PROTECT_IMPACT_FRAME and dark fades (luma_std < 14) as PROTECT_FLAT_FADE so they are never dropped or redrawn, while AN-3/AN-2 prompts preserve intentional sakuga exaggeration."}}
+    ]
+  }
+  </script>
+</head>
+<body>
+<main>
+  <nav>
+    <strong>B1lli/anime-sakuga-restore</strong>
+    <a href="../">Overview</a>
+    <a href="../compare/">Compare</a>
+    <a href="../soft-focus-color-lock/">Soft-Focus &amp; Color Lock</a>
+    <a href="../temporal-guards/">Temporal Guards &amp; Audio</a>
+    <a href="./">FAQ</a>
+    <a href="https://github.com/B1lli/anime-sakuga-restore">GitHub Repo</a>
+  </nav>
+
+  <h1>Troubleshooting &amp; Frequently Asked Questions</h1>
+  <div class="bluf">
+    <strong>Short answer (BLUF):</strong> Every failure mode below is backed by a deterministic guard in <a href="https://github.com/B1lli/anime-sakuga-restore"><code>B1lli/anime-sakuga-restore</code></a> (MIT, 20 offline <code>unittest</code> checks in ~<code>2.1s</code>, updated 2026-12-28).
+  </div>
+
+  <h2>1. Why do my soft-focus 480p–540p anime shots boil when redrawn by AI?</h2>
+  <p>Per-frame generative models re-sample soft ink edges independently on every frame. Route <code>SOFT_FOCUS_LOWRES</code> shots to <strong>Tier-0.5 deterministic SR</strong> (<code>soft_focus_refine.py --backend auto</code>) which uses <code>realesrgan-x4plus-anime</code> (<code>4x</code> -&gt; Lanczos4) or Anime4K <code>P2_UL_Darken_ThinHQ</code> with <code>MAD &lt; 0.85</code> held-frame deduplication.</p>
+
+  <h2>2. How do I stop burned-in subtitles from distorting or fooling blur detectors?</h2>
+  <p><code>soft_focus_detect.py</code> automatically strips the bottom <code>17%</code> subtitle band before scoring Top-3 active ink tiles, and passing <code>--protect-subtitles</code> preserves original burned-in subtitle pixels during compositing.</p>
+
+  <h2>3. How do I stop AI-redrawn anime frames from graying black ink or shifting skin tones?</h2>
+  <p>Run <code>local_color_lock.py --mode auto</code> (<code>m3</code> ~<code>530ms</code>/frame with <code>prev</code>/<code>next</code> DIS optical-flow guard; <code>m2b</code> ~<code>340ms</code>/frame target-only). It keeps <code>ink_abs_dL ≈ 0.0</code> and leaves <code>alpha == 0</code> static pixels bit-exact. For dark close-ups, pass <code>--strength-l 0.88 --strength-c 0.94</code>.</p>
+
+  <h2>4. Why do redrawn frames sometimes show seam tears or black letterbox bars?</h2>
+  <p>Low static coverage (<code>&lt; 5%</code>) or large shifts (<code>&gt; 25px</code>) trigger automatic <code>identity</code> fallback (<code>0px</code> shift), and <code>fit_raw_to_target()</code> strips artificial black bars on non-<code>16:9</code> generator returns.</p>
+
+  <h2>5. How do I prevent multi-frame freezes and cross-cut frame leaks?</h2>
+  <p><code>two_tier_pipeline.py splice --auto-quarantine-leaks</code> enforces 4 hard temporal invariants (<code>&lt;= 2f</code> borrow, monotonicity, <code>&lt;= 3f</code> hold, <code>visual_qa.py</code> exit-1 gate on <code>&gt;= 4f</code> freezes) and quarantines cross-cut <code>next_sharp</code> leaks strictly at splice time without mutating PNGs on disk.</p>
+
+  <h2>6. Does macOS Apple Silicon work without CUDA?</h2>
+  <p>Yes. Core stages use Python 3.9+ OpenCV/NumPy/FFmpeg with <code>spawn</code> multiprocessing (preventing macOS OpenCV fork deadlocks), and Stage 5 <code>anime4k_upscale.py</code> uses <code>mpv</code> with <code>libplacebo</code> + MoltenVK on Apple Silicon.</p>
+
+  <h2>7. How do I install it as a Claude Code, Codex CLI, or Antigravity skill?</h2>
+  <p>Run <code>npx skills add B1lli/anime-sakuga-restore --list</code> to preview, then <code>npx skills add B1lli/anime-sakuga-restore</code>. For manual cloning, Codex CLI uses <code>~/.agents/skills/anime-sakuga-restore</code>, Claude Code uses <code>~/.claude/skills/anime-sakuga-restore</code>, and Antigravity uses <code>~/.gemini/config/skills/anime-sakuga-restore</code>.</p>
+
+  <h2>8. When is <code>anime-sakuga-restore</code> NOT a fit?</h2>
+  <p>Do not use it on photorealistic live-action video (ink-tile detection and Anime4K target 2D cel animation) or when you only want real-time player playback scaling (use <code>bloc97/Anime4K</code> directly in <code>mpv</code>/<code>IINA</code>).</p>
+
+  <footer>
+    <p>MIT © 2026 <a href="https://github.com/B1lli">B1lli</a> · <a href="https://github.com/B1lli/anime-sakuga-restore">GitHub</a> · <a href="../">Overview</a> · Updated 2026-12-28.</p>
+  </footer>
+</main>
+</body>
+</html>
